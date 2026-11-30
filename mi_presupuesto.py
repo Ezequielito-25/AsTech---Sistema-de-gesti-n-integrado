@@ -237,8 +237,9 @@ def _pantalla_anio(anio):
     meta = st.number_input("Meta de ahorro anual ($)", min_value=0, value=3000000, step=100000,
                            key=f"meta_{anio}")
     filas = []
+    resumenes = pdb.resumen_anio(anio)
     for m in range(1, 13):
-        r = pdb.resumen_mes(anio, m)
+        r = resumenes[m]
         hay_datos = r["ingresos"] > 0
         quedo_ratio = max(0.0, min(r["quedo"] / r["ingresos"], 1.0)) if hay_datos else None
         filas.append({

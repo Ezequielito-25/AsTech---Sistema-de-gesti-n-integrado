@@ -2,15 +2,27 @@
 
 La conexión sale de la variable de entorno DATABASE_URL o de los secretos de Streamlit ([db] url = "...").
 """
+import atexit
+import functools
 import json
 import os
 import re
+import threading
+import time
 import unicodedata
-from datetime import date, datetime
+from datetime import datetime
 
 import pandas as pd
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+# Conexiones abiertas que se reutilizan. Abrir una conexión nueva a Supabase tarda bastante
+# (está lejos), así que se abren pocas y se van prestando a cada consulta.
+POOL_MIN = 1
+POOL_MAX = 4
+# Si una conexión estuvo quieta más de esto, se verifica que siga viva antes de usarla
+SEGUNDOS_SIN_VERIFICAR = 30
 
 
 def _cadena_conexion():
@@ -26,11 +38,38 @@ def _cadena_conexion():
     return url
 
 
+_pool = None
+_pool_lock = threading.Lock()
+_ultimo_uso = {}  # id(conexión) -> momento en que se devolvió al pool
+
+
+def _verificar(conexion):
+    """Antes de prestar una conexión que estuvo quieta un rato, comprueba que el servidor no la haya cerrado."""
+    if time.monotonic() - _ultimo_uso.get(id(conexion), 0) > SEGUNDOS_SIN_VERIFICAR:
+        ConnectionPool.check_connection(conexion)
+
+
+def _obtener_pool():
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = ConnectionPool(
+                    _cadena_conexion(), min_size=POOL_MIN, max_size=POOL_MAX,
+                    kwargs={"row_factory": dict_row}, check=_verificar,
+                    max_idle=300, timeout=20, name="astech", open=True,
+                )
+                atexit.register(_pool.close)  # al terminar un script, cierra las conexiones prolijamente
+    return _pool
+
+
 class _Conexion:
-    """Envoltorio fino sobre psycopg: acepta '?' como marcador (como en SQLite) y devuelve filas tipo dict."""
+    """Envoltorio fino sobre psycopg: acepta '?' como marcador (como en SQLite) y devuelve filas tipo dict.
+    close() no cierra la conexión: la devuelve al pool para la próxima consulta."""
 
     def __init__(self):
-        self._c = psycopg.connect(_cadena_conexion(), row_factory=dict_row)
+        self._pool = _obtener_pool()
+        self._c = self._pool.getconn()
 
     def execute(self, sql, params=None):
         return self._c.execute(sql.replace("?", "%s"), params or None)
@@ -42,13 +81,51 @@ class _Conexion:
         self._c.rollback()
 
     def close(self):
-        self._c.close()
+        if self._c is None:
+            return
+        c, self._c = self._c, None
+        _ultimo_uso[id(c)] = time.monotonic()
+        # Si quedó algo sin confirmar (por un error a mitad de camino), el pool lo descarta solo
+        self._pool.putconn(c)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def __del__(self):
+        # Red de seguridad: si una función falla antes de llamar a close(), la conexión vuelve igual al pool
+        try:
+            self.close()
+        except Exception:
+            pass
 
 
 def conectar():
     return _Conexion()
 
 
+def una_vez(funcion):
+    """Ejecuta la función solo la primera vez que se llama (mientras la app siga abierta).
+    Sirve para no revisar/crear las tablas en cada clic. Si falla, se reintenta la próxima vez."""
+    hecho = False
+    lock = threading.Lock()
+
+    @functools.wraps(funcion)
+    def envoltura():
+        nonlocal hecho
+        if hecho:
+            return
+        with lock:
+            if not hecho:
+                funcion()
+                hecho = True
+
+    return envoltura
+
+
+@una_vez
 def crear_tablas():
     con = conectar()
     con.execute("""
@@ -120,6 +197,7 @@ def guardar_imagen_bytes(nombre, datos):
     )
     con.commit()
     con.close()
+    _leer_imagen_db.cache_clear()
     return nombre
 
 
@@ -135,6 +213,12 @@ def leer_imagen(nombre):
     """Devuelve los bytes de la imagen, o None si no existe."""
     if not nombre:
         return None
+    return _leer_imagen_db(nombre)
+
+
+@functools.lru_cache(maxsize=300)
+def _leer_imagen_db(nombre):
+    """Las fotos se leen de la base una sola vez y después quedan en memoria."""
     con = conectar()
     fila = con.execute("SELECT datos FROM imagenes WHERE nombre = ?", (nombre,)).fetchone()
     con.close()
@@ -200,21 +284,25 @@ def actualizar_producto(producto_id, descripcion, precio_ars, precio_usd, numero
     con.close()
 
 
-def ventas_de_producto(producto_id):
-    """Historial: a qué cliente y en qué fecha se vendió este producto."""
+def ventas_por_producto():
+    """Historial de todos los productos en una sola consulta: {producto_id: [ventas]},
+    cada venta con fecha, cliente, WhatsApp, cantidad y precios. Más recientes primero."""
     con = conectar()
     filas = con.execute(
-        """SELECT o.fecha, c.nombre AS cliente, c.telefono_wp, i.cantidad,
+        """SELECT i.producto_id, o.fecha, c.nombre AS cliente, c.telefono_wp, i.cantidad,
                   i.precio_ars, i.precio_usd
            FROM operacion_items i
            JOIN operaciones o ON o.id = i.operacion_id
            JOIN clientes c ON c.id = o.cliente_id
-           WHERE i.producto_id = ?
+           WHERE i.producto_id IS NOT NULL
            ORDER BY o.fecha DESC, o.id DESC""",
-        (producto_id,),
     ).fetchall()
     con.close()
-    return [dict(f) for f in filas]
+    ventas = {}
+    for f in filas:
+        f = dict(f)
+        ventas.setdefault(f.pop("producto_id"), []).append(f)
+    return ventas
 
 
 # ---------------------------------------------------------------- CLIENTES
@@ -390,13 +478,6 @@ def actualizar_operacion(operacion_id, fecha, descripcion):
     con.close()
 
 
-def contar_operaciones_cliente(cliente_id):
-    con = conectar()
-    n = con.execute("SELECT COUNT(*) AS n FROM operaciones WHERE cliente_id = ?", (cliente_id,)).fetchone()["n"]
-    con.close()
-    return n
-
-
 def eliminar_cliente(cliente_id):
     """Borra el cliente con sus operaciones y renglones. Antes guarda una copia de sus datos en 'clientes_eliminados'."""
     con = conectar()
@@ -421,7 +502,3 @@ def eliminar_cliente(cliente_id):
     con.execute("DELETE FROM clientes WHERE id = ?", (cliente_id,))
     con.commit()
     con.close()
-
-
-def fecha_hoy():
-    return date.today()

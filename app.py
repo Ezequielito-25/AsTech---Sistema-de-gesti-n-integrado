@@ -67,6 +67,7 @@ if seccion == "📦 Productos":
             st.info("No encontré productos con esa búsqueda.")
         else:
             st.info("Todavía no hay productos cargados.")
+    ventas_por_producto = db.ventas_por_producto() if productos else {}
     for p in productos:
         col_img, col_txt = st.columns([1, 4])
         foto = db.leer_imagen(p["imagen"])
@@ -79,7 +80,7 @@ if seccion == "📦 Productos":
             f"Cargado el {date.fromisoformat(p['creado'][:10]):%d/%m/%Y}"
         )
         with col_txt.expander("Ver historial y editar"):
-            ventas = db.ventas_de_producto(p["id"])
+            ventas = ventas_por_producto.get(p["id"], [])
             if ventas:
                 st.markdown("**Ventas de este producto**")
                 st.dataframe(pd.DataFrame(ventas).rename(columns={
@@ -173,7 +174,7 @@ elif seccion == "👤 Clientes y operaciones":
 
             st.markdown("---")
             st.markdown("**Eliminar cliente**")
-            n_ops = db.contar_operaciones_cliente(cli["id"])
+            n_ops = len(ops)
             if n_ops:
                 st.warning(f"Este cliente tiene {n_ops} operación(es) cargada(s). Si lo eliminás, "
                            "también se borran esas operaciones con sus montos y pagos.")

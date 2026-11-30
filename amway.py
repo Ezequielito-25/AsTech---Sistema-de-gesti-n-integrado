@@ -32,9 +32,9 @@ def _config_tabla(df):
     return cfg
 
 
-def _opciones_producto(actual):
+def _opciones_producto(actual, catalogo):
     """Lista de productos del catálogo, con el valor actual incluido aunque ya no esté en el catálogo."""
-    opciones = [""] + adb.nombres_productos_amway()
+    opciones = [""] + catalogo
     actual = actual or ""
     if actual and actual not in opciones:
         opciones.append(actual)
@@ -83,8 +83,9 @@ def _ventas_del_mes():
 
 
 # ---------------------------------------------------------------- BUSCAR Y EDITAR PERSONAS
-def _editar_persona(g, tipo):
-    """Edición de una persona: sus datos (en todas sus compras) y cada compra por separado."""
+def _editar_persona(g, tipo, catalogo):
+    """Edición de una persona: sus datos (en todas sus compras) y cada compra por separado.
+    `catalogo` es la lista de nombres de productos (se lee una vez para todas las personas)."""
     ids = [c["id"] for c in g["compras"]]
     base = ids[0]
 
@@ -110,7 +111,7 @@ def _editar_persona(g, tipo):
             fecha_val = date.fromisoformat(c["fecha"]) if c["fecha"] else date.today()
             f_fecha = c1.date_input("Fecha de compra", value=fecha_val, format="DD/MM/YYYY",
                                     key=f"cf_{cid}")
-            opciones_p, idx = _opciones_producto(c["descripcion"])
+            opciones_p, idx = _opciones_producto(c["descripcion"], catalogo)
             f_desc = c2.selectbox("Producto comprado", opciones_p, index=idx, key=f"cd_{cid}")
             c3, c4 = st.columns(2)
             f_valor = c3.number_input("Valor de compra ($)", min_value=0.0, step=100.0,
@@ -139,11 +140,12 @@ def _buscar_personas():
         st.info("No encontré personas con esa búsqueda.")
         return
     st.caption(f"{len(personas)} resultado(s)")
+    catalogo = adb.nombres_productos_amway()
     for g in personas[:50]:
         titulo = (f"{g['nombre']} · {g['telefono'] or 'sin teléfono'} · "
                   f"$ {g['total_valor']:,.0f} · {g['total_puntos']:,.0f} pts")
         with st.expander(titulo):
-            _editar_persona(g, tipo)
+            _editar_persona(g, tipo, catalogo)
 
 
 # ---------------------------------------------------------------- CATÁLOGO DE PRODUCTOS

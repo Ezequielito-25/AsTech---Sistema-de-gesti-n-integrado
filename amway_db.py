@@ -6,11 +6,12 @@ from datetime import datetime
 
 import pandas as pd
 
-from db import conectar
+from db import conectar, una_vez
 
 COLUMNAS = ["numero", "nombre", "telefono", "direccion", "fecha", "descripcion", "valor", "puntos"]
 
 
+@una_vez
 def crear_tablas():
     con = conectar()
     con.execute("""
@@ -297,21 +298,34 @@ def importar_asociados_existentes():
 
 
 def totales(tipo, anio, mes):
-    df = listar(tipo, anio, mes)
-    return {
-        "filas": len(df),
-        "ventas": float(df["valor"].sum()) if not df.empty else 0.0,
-        "puntos": float(df["puntos"].sum()) if not df.empty else 0.0,
-    }
+    con = conectar()
+    f = con.execute(
+        """SELECT COUNT(*) AS filas, COALESCE(SUM(valor), 0) AS ventas, COALESCE(SUM(puntos), 0) AS puntos
+           FROM amway_registros WHERE tipo = ? AND anio = ? AND mes = ?""",
+        (tipo, anio, mes),
+    ).fetchone()
+    con.close()
+    return {"filas": int(f["filas"]), "ventas": float(f["ventas"]), "puntos": float(f["puntos"])}
 
 
 def resumen_anio(anio):
+    """Ventas y puntos de cada mes del año, para clientes y asociados (una sola consulta)."""
+    con = conectar()
+    filas_db = con.execute(
+        """SELECT mes, tipo, SUM(valor) AS ventas, SUM(puntos) AS puntos
+           FROM amway_registros WHERE anio = ? GROUP BY mes, tipo""",
+        (anio,),
+    ).fetchall()
+    con.close()
+    sumas = {(f["mes"], f["tipo"]): f for f in filas_db}
     filas = []
     for m in range(1, 13):
-        c = totales("cliente", anio, m)
-        a = totales("asociado", anio, m)
-        filas.append({"mes": m, "ventas_clientes": c["ventas"], "puntos_clientes": c["puntos"],
-                      "ventas_asociados": a["ventas"], "puntos_asociados": a["puntos"]})
+        c = sumas.get((m, "cliente")) or {"ventas": 0, "puntos": 0}
+        a = sumas.get((m, "asociado")) or {"ventas": 0, "puntos": 0}
+        filas.append({"mes": m, "ventas_clientes": float(c["ventas"] or 0),
+                      "puntos_clientes": float(c["puntos"] or 0),
+                      "ventas_asociados": float(a["ventas"] or 0),
+                      "puntos_asociados": float(a["puntos"] or 0)})
     return filas
 
 

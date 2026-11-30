@@ -4,7 +4,7 @@ from datetime import date
 
 import pandas as pd
 
-from db import conectar
+from db import conectar, una_vez
 
 CATEGORIAS = ["Necesidad", "Deseo", "Ahorro"]
 
@@ -16,6 +16,7 @@ TABLAS = {
 }
 
 
+@una_vez
 def crear_tablas():
     con = conectar()
     con.execute("""
@@ -197,12 +198,50 @@ def reemplazar_gastos(anio, mes, df):
 
 
 # ---------------------------------------------------------------- RESUMEN (las cuentas de la planilla)
-def resumen_mes(anio, mes):
-    cfg = obtener_config(anio, mes)
-    ingresos = float(listar_df("ingresos", anio, mes)["monto"].sum())
-    fijos = float(listar_df("fijos", anio, mes)["monto"].sum())
-    subs = float(listar_df("suscripciones", anio, mes)["monto"].sum())
+CONFIG_POR_DEFECTO = {"objetivo": None, "ahorro_pct": 0.15, "pct_necesidades": 0.5,
+                      "pct_deseos": 0.3, "pct_ahorro_extra": 0.2}
 
+
+def resumen_anio(anio):
+    """Resumen de los 12 meses del año: {mes: resumen}. Lee todo con 5 consultas en total."""
+    con = conectar()
+    try:
+        configs = {f["mes"]: dict(f) for f in
+                   con.execute("SELECT * FROM pres_meses WHERE anio = ?", (anio,)).fetchall()}
+        sumas = {}
+        for tabla, (sql_tabla, _) in TABLAS.items():
+            filas = con.execute(
+                f"SELECT mes, SUM(monto) AS total FROM {sql_tabla} WHERE anio = ? GROUP BY mes", (anio,)
+            ).fetchall()
+            sumas[tabla] = {f["mes"]: float(f["total"] or 0) for f in filas}
+        gastos = con.execute(
+            "SELECT fecha, categoria, monto FROM pres_gastos WHERE fecha BETWEEN ? AND ?",
+            (f"{anio}-01-01", f"{anio}-12-31"),
+        ).fetchall()
+    finally:
+        con.close()
+
+    gastado_por_mes = {m: {c: 0.0 for c in CATEGORIAS} for m in range(1, 13)}
+    for g in gastos:
+        if g["categoria"] in CATEGORIAS:
+            gastado_por_mes[int(g["fecha"][5:7])][g["categoria"]] += float(g["monto"] or 0)
+
+    return {
+        m: _calcular(
+            configs.get(m) or {"anio": anio, "mes": m, **CONFIG_POR_DEFECTO},
+            sumas["ingresos"].get(m, 0.0), sumas["fijos"].get(m, 0.0),
+            sumas["suscripciones"].get(m, 0.0), gastado_por_mes[m],
+        )
+        for m in range(1, 13)
+    }
+
+
+def resumen_mes(anio, mes):
+    return resumen_anio(anio)[mes]
+
+
+def _calcular(cfg, ingresos, fijos, subs, gastado):
+    """Las cuentas de la planilla para un mes."""
     ahorro = round(ingresos * cfg["ahorro_pct"])
     comprometido = ahorro + fijos + subs
     libre = ingresos - comprometido
@@ -214,11 +253,6 @@ def resumen_mes(anio, mes):
         "Ahorro": round(libre_pos * cfg["pct_ahorro_extra"]),
     }
 
-    gastos = listar_gastos_df(anio, mes)
-    gastado = {c: 0.0 for c in CATEGORIAS}
-    if not gastos.empty:
-        for cat, total in gastos.groupby("categoria")["monto"].sum().items():
-            gastado[cat] = float(total)
     total_gastado = sum(gastado.values())
 
     return {
