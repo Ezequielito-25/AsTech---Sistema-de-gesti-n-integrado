@@ -162,6 +162,22 @@ def actualizar_producto(producto_id, descripcion, precio_ars, precio_usd, numero
     con.close()
 
 
+def eliminar_producto(producto_id):
+    """Borra un producto del catálogo. Las ventas ya hechas lo conservan (descripción y precio quedan en
+    cada renglón), solo pierden el vínculo. La foto se borra si ningún otro producto la usa."""
+    con = conectar()
+    fila = con.execute("SELECT imagen FROM productos WHERE id = ?", (producto_id,)).fetchone()
+    con.execute("UPDATE operacion_items SET producto_id = NULL WHERE producto_id = ?", (producto_id,))
+    con.execute("DELETE FROM productos WHERE id = ?", (producto_id,))
+    if fila and fila["imagen"]:
+        con.execute("""DELETE FROM imagenes WHERE nombre = ?
+                       AND NOT EXISTS (SELECT 1 FROM productos WHERE imagen = ?)""",
+                    (fila["imagen"], fila["imagen"]))
+    con.commit()
+    con.close()
+    _leer_imagen_db.cache_clear()
+
+
 def ventas_por_producto():
     """Historial de todos los productos en una sola consulta: {producto_id: [ventas]},
     cada venta con fecha, cliente, WhatsApp, cantidad y precios. Más recientes primero."""
@@ -229,16 +245,23 @@ def registrar_operacion(tipo, cliente_id, fecha, descripcion, monto_ars, monto_u
 
 
 def registrar_pago(operacion_id, pagado_ars, pagado_usd):
-    """Suma un pago parcial o total a una operación."""
+    """Suma un pago parcial o total a una operación, sin pasarse de lo que se debe.
+    Devuelve (aplicado_ars, aplicado_usd): lo que realmente se descontó de la deuda."""
     con = conectar()
-    con.execute(
+    antes = con.execute("SELECT pagado_ars, pagado_usd FROM operaciones WHERE id = ?",
+                        (operacion_id,)).fetchone()
+    despues = con.execute(
         """UPDATE operaciones
-           SET pagado_ars = pagado_ars + ?, pagado_usd = pagado_usd + ?
-           WHERE id = ?""",
+           SET pagado_ars = LEAST(monto_ars, pagado_ars + ?),
+               pagado_usd = LEAST(monto_usd, pagado_usd + ?)
+           WHERE id = ? RETURNING pagado_ars, pagado_usd""",
         (pagado_ars, pagado_usd, operacion_id),
-    )
+    ).fetchone()
     con.commit()
     con.close()
+    if not antes or not despues:
+        return 0.0, 0.0
+    return despues["pagado_ars"] - antes["pagado_ars"], despues["pagado_usd"] - antes["pagado_usd"]
 
 
 COLUMNAS_OPERACIONES = ["id", "tipo", "fecha", "cliente", "telefono_wp", "descripcion",

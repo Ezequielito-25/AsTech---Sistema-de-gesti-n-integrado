@@ -146,14 +146,21 @@ def _pantalla_mes(anio, mes):
         guardar = st.form_submit_button("💾 Guardar mes", type="primary")
 
     if guardar:
-        if pct_nec + pct_des + pct_aho != 100:
-            st.warning("Los porcentajes de reparto tienen que sumar 100%. Revisalos.")
+        reparto_ok = pct_nec + pct_des + pct_aho == 100
+        if not reparto_ok:
+            # Se guarda todo lo demás, pero el reparto queda como estaba hasta que sume 100
+            pct_nec, pct_des, pct_aho = (round(cfg[k] * 100) for k in
+                                         ("pct_necesidades", "pct_deseos", "pct_ahorro_extra"))
         pdb.guardar_config(anio, mes, objetivo.strip() or None, ahorro_pct / 100,
                            pct_nec / 100, pct_des / 100, pct_aho / 100)
         pdb.reemplazar_tabla("ingresos", anio, mes, ing)
         pdb.reemplazar_tabla("fijos", anio, mes, fij)
         pdb.reemplazar_tabla("suscripciones", anio, mes, sub)
-        st.success("Mes guardado.")
+        if reparto_ok:
+            st.success("Mes guardado.")
+        else:
+            st.warning("Se guardó el mes, pero NO el reparto de lo libre: necesidades + deseos + "
+                       "ahorro extra tienen que sumar 100%. Corregilos y volvé a guardar.")
 
     if st.button("📋 Copiar fijos y suscripciones del mes anterior", key=f"copiar_{anio}_{mes}"):
         pdb.copiar_recurrentes(anio, mes)

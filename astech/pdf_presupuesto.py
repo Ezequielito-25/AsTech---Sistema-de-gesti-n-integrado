@@ -1,6 +1,7 @@
 """Genera presupuestos en PDF (productos y/o servicio técnico) con ReportLab."""
 from datetime import date
 from io import BytesIO
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -47,10 +48,10 @@ def generar_presupuesto(cliente, items, servicios, notas="", moneda_principal="A
         Paragraph(f"<b>Fecha:</b> {date.today():%d/%m/%Y} &nbsp;&nbsp; "
                   f"<b>Válido por:</b> {VALIDEZ_DIAS} días", normal),
         Spacer(1, 4),
-        Paragraph(f"<b>Cliente:</b> {cliente['nombre']}", normal),
+        Paragraph(f"<b>Cliente:</b> {escape(cliente['nombre'])}", normal),
     ]
     if cliente.get("telefono_wp"):
-        historia.append(Paragraph(f"<b>WhatsApp:</b> {cliente['telefono_wp']}", normal))
+        historia.append(Paragraph(f"<b>WhatsApp:</b> {escape(cliente['telefono_wp'])}", normal))
     historia.append(Spacer(1, 12))
 
     total_ars = total_usd = 0.0
@@ -71,7 +72,7 @@ def generar_presupuesto(cliente, items, servicios, notas="", moneda_principal="A
                 img_cell = Image(BytesIO(datos_img), width=1.6 * cm, height=1.6 * cm, kind="proportional")
             precio_unit = (f"{_fmt(it['precio_ars'], 'ARS')}<br/>{_fmt(it['precio_usd'], 'USD')}")
             subtotal = (f"{_fmt(sub_ars, 'ARS')}<br/>{_fmt(sub_usd, 'USD')}")
-            filas.append([img_cell, Paragraph(it["descripcion"], normal), str(it["cantidad"]),
+            filas.append([img_cell, Paragraph(escape(it["descripcion"]), normal), str(it["cantidad"]),
                           Paragraph(precio_unit, normal), Paragraph(subtotal, normal)])
         historia.append(_tabla(filas, [2.2 * cm, 7.0 * cm, 1.5 * cm, 3.3 * cm, 3.4 * cm], azul))
         historia.append(Spacer(1, 12))
@@ -85,7 +86,7 @@ def generar_presupuesto(cliente, items, servicios, notas="", moneda_principal="A
             total_ars += sv["precio_ars"]
             total_usd += sv["precio_usd"]
             precio = f"{_fmt(sv['precio_ars'], 'ARS')}<br/>{_fmt(sv['precio_usd'], 'USD')}"
-            filas.append([Paragraph(sv["descripcion"], normal), Paragraph(precio, normal)])
+            filas.append([Paragraph(escape(sv["descripcion"]), normal), Paragraph(precio, normal)])
         historia.append(_tabla(filas, [12.0 * cm, 5.0 * cm], azul))
         historia.append(Spacer(1, 12))
 
@@ -96,7 +97,7 @@ def generar_presupuesto(cliente, items, servicios, notas="", moneda_principal="A
     historia.append(Spacer(1, 14))
 
     if notas:
-        historia.append(Paragraph(f"<b>Observaciones:</b> {notas}", normal))
+        historia.append(Paragraph(f"<b>Observaciones:</b> {escape(notas)}", normal))
         historia.append(Spacer(1, 8))
     historia.append(Paragraph(
         "Precios expresados en pesos y dólares. Los valores pueden variar según cotización "

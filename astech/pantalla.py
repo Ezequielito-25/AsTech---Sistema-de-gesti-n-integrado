@@ -17,6 +17,23 @@ def limpiar_wp(numero):
     return re.sub(r"\D", "", numero or "")
 
 
+def _etiquetas_productos(productos):
+    """{texto para la lista: producto}. Si dos productos tienen la misma descripción, se distinguen
+    por número de serie o por número de producto (si no, uno tapaba al otro en la lista)."""
+    repetidas = {}
+    for p in productos:
+        repetidas[p["descripcion"]] = repetidas.get(p["descripcion"], 0) + 1
+    etiquetas = {}
+    for p in productos:
+        texto = p["descripcion"]
+        if repetidas[texto] > 1:
+            texto += f" · serie {p['numero_serie']}" if p["numero_serie"] else f" · #{p['id']}"
+        if texto in etiquetas:
+            texto += f" · #{p['id']}"
+        etiquetas[texto] = p
+    return etiquetas
+
+
 # =====================================================================
 # 1. PRODUCTOS
 # =====================================================================
@@ -41,6 +58,9 @@ def _productos():
                 st.success("Producto guardado.")
 
     st.subheader("Catálogo")
+    aviso = st.session_state.pop("aviso_producto", None)
+    if aviso:
+        st.success(aviso)
     busqueda_p = st.text_input("🔎 Buscar producto", placeholder="Nombre o número de serie",
                                key="buscar_producto")
     productos = db.buscar_productos(busqueda_p)
@@ -92,6 +112,17 @@ def _productos():
                         db.actualizar_producto(p["id"], e_desc.strip(), e_ars, e_usd,
                                                e_serie.strip(), nombre_img)
                         st.success("Producto actualizado.")
+
+            st.markdown("**Eliminar producto**")
+            if ventas:
+                st.caption("Las ventas ya registradas de este producto no se borran: "
+                           "conservan la descripción y el precio con que se vendió.")
+            confirmar = st.checkbox("Entiendo que esta acción no se puede deshacer",
+                                    key=f"conf_del_prod_{p['id']}")
+            if st.button("🗑️ Eliminar producto", disabled=not confirmar, key=f"del_prod_{p['id']}"):
+                db.eliminar_producto(p["id"])
+                st.session_state["aviso_producto"] = f"Producto eliminado: {p['descripcion']}."
+                st.rerun()
 
 # =====================================================================
 # 2. CLIENTES Y OPERACIONES
@@ -186,28 +217,37 @@ def _clientes():
 
     # ---- Registrar operación ----
     with tab_op:
+        aviso = st.session_state.pop("aviso_operacion", None)
+        if aviso:
+            st.success(aviso[0])
+            if aviso[1]:
+                st.warning(aviso[1])
         clientes = db.listar_clientes()
         if not clientes:
             st.info("Primero cargá un cliente.")
         else:
-            opciones = {f"{c['nombre']} ({c['telefono_wp'] or 'sin WhatsApp'})": c["id"] for c in clientes}
+            # Al guardar se cambia este número: todos los campos vuelven a quedar vacíos
+            # (así un segundo clic no registra la misma operación dos veces)
+            v = st.session_state.setdefault("op_version", 0)
+            opciones = {f"{c['nombre']} ({c['telefono_wp'] or 'sin WhatsApp'})": c for c in clientes}
             tipo_txt = st.radio("¿Qué trae el cliente?",
                                 ["Compra de producto", "Reparación / servicio técnico"],
-                                horizontal=True)
+                                horizontal=True, key=f"op_tipo_{v}")
             tipo = "venta" if tipo_txt.startswith("Compra") else "reparacion"
-            cliente_sel = st.selectbox("Cliente", list(opciones.keys()))
-            fecha = st.date_input("Fecha de visita o compra", value=date.today())
+            cliente_sel = st.selectbox("Cliente", list(opciones.keys()), key=f"op_cliente_{v}")
+            fecha = st.date_input("Fecha de visita o compra", value=date.today(), format="DD/MM/YYYY",
+                                  key=f"op_fecha_{v}")
 
             if tipo == "venta":
-                productos = db.listar_productos()
-                nombres = {f"{p['descripcion']}": p for p in productos}
-                elegidos = st.multiselect("Productos vendidos", list(nombres.keys()))
+                nombres = _etiquetas_productos(db.listar_productos())
+                elegidos = st.multiselect("Productos vendidos", list(nombres.keys()), key=f"op_prod_{v}")
                 items = []
                 for nom in elegidos:
                     p = nombres[nom]
                     cant = st.number_input(f"Cantidad de {nom}", min_value=1, value=1, step=1,
-                                           key=f"cant_{p['id']}")
-                    items.append({"producto_id": p["id"], "descripcion": nom, "cantidad": int(cant),
+                                           key=f"cant_{p['id']}_{v}")
+                    items.append({"producto_id": p["id"], "descripcion": p["descripcion"],
+                                  "cantidad": int(cant),
                                   "precio_ars": p["precio_ars"], "precio_usd": p["precio_usd"]})
                 total_ars = sum(i["precio_ars"] * i["cantidad"] for i in items)
                 total_usd = sum(i["precio_usd"] * i["cantidad"] for i in items)
@@ -215,47 +255,78 @@ def _clientes():
                 st.write(f"**Total:** ARS $ {total_ars:,.2f} · USD {total_usd:,.2f}")
             else:
                 items = []
-                descripcion = st.text_area("Descripción del problema / trabajo a realizar")
+                descripcion = st.text_area("Descripción del problema / trabajo a realizar",
+                                           key=f"op_desc_{v}")
                 c1, c2 = st.columns(2)
-                total_ars = c1.number_input("Precio del servicio (ARS)", min_value=0.0, step=100.0)
-                total_usd = c2.number_input("Precio del servicio (USD)", min_value=0.0, step=1.0)
+                total_ars = c1.number_input("Precio del servicio (ARS)", min_value=0.0, step=100.0,
+                                            key=f"op_ars_{v}")
+                total_usd = c2.number_input("Precio del servicio (USD)", min_value=0.0, step=1.0,
+                                            key=f"op_usd_{v}")
 
             st.markdown("**Pago recibido en el momento**")
             c1, c2 = st.columns(2)
-            pago_ars = c1.number_input("Pagado en ARS", min_value=0.0, step=100.0, key="pa_op")
-            pago_usd = c2.number_input("Pagado en USD", min_value=0.0, step=1.0, key="pu_op")
+            pago_ars = c1.number_input("Pagado en ARS", min_value=0.0, step=100.0, key=f"pa_op_{v}")
+            pago_usd = c2.number_input("Pagado en USD", min_value=0.0, step=1.0, key=f"pu_op_{v}")
 
-            if st.button("Guardar operación", type="primary"):
-                cliente_id = opciones[cliente_sel]
-                db.registrar_operacion(
-                    tipo, cliente_id, fecha, descripcion or None,
-                    total_ars, total_usd, min(pago_ars, total_ars), min(pago_usd, total_usd),
-                    items=items,
-                )
-                saldo_ars = total_ars - min(pago_ars, total_ars)
-                saldo_usd = total_usd - min(pago_usd, total_usd)
-                st.success(f"{'Venta' if tipo == 'venta' else 'Reparación'} registrada.")
-                if saldo_ars > 0 or saldo_usd > 0:
-                    st.warning(f"Queda debiendo: ARS $ {saldo_ars:,.2f} · USD {saldo_usd:,.2f}")
+            if st.button("Guardar operación", type="primary", key=f"op_guardar_{v}"):
+                if tipo == "venta" and not items:
+                    st.error("Elegí al menos un producto vendido.")
+                elif tipo == "reparacion" and not descripcion.strip() and total_ars <= 0 and total_usd <= 0:
+                    st.error("Escribí qué trabajo se hace o cargá el precio del servicio.")
+                else:
+                    cliente = opciones[cliente_sel]
+                    db.registrar_operacion(
+                        tipo, cliente["id"], fecha, descripcion.strip() or None,
+                        total_ars, total_usd, min(pago_ars, total_ars), min(pago_usd, total_usd),
+                        items=items,
+                    )
+                    saldo_ars = total_ars - min(pago_ars, total_ars)
+                    saldo_usd = total_usd - min(pago_usd, total_usd)
+                    deuda = ""
+                    if saldo_ars > 0 or saldo_usd > 0:
+                        deuda = f"Queda debiendo: ARS $ {saldo_ars:,.2f} · USD {saldo_usd:,.2f}"
+                    st.session_state["aviso_operacion"] = (
+                        f"{'Venta' if tipo == 'venta' else 'Reparación'} registrada a {cliente['nombre']}.",
+                        deuda)
+                    st.session_state["op_version"] = v + 1
+                    st.rerun()
 
     # ---- Pagos de deudas ----
     with tab_pago:
+        aviso = st.session_state.pop("aviso_pago", None)
+        if aviso:
+            st.success(aviso[0])
+            if aviso[1]:
+                st.info(aviso[1])
         df = db.listar_operaciones()
         pendientes = df[(df["deuda_ars"] > 0.005) | (df["deuda_usd"] > 0.005)] if not df.empty else df
         if pendientes.empty:
             st.info("No hay operaciones con deuda.")
         else:
-            etiquetas = {
-                f"#{r.id} · {r.fecha} · {r.cliente} · debe ARS {r.deuda_ars:,.2f} / USD {r.deuda_usd:,.2f}": r.id
+            deudas = {
+                f"#{r.id} · {r.fecha} · {r.cliente} · debe ARS {r.deuda_ars:,.2f} / USD {r.deuda_usd:,.2f}": r
                 for r in pendientes.itertuples()
             }
-            op_sel = st.selectbox("Operación", list(etiquetas.keys()))
-            c1, c2 = st.columns(2)
-            p_ars = c1.number_input("Pago en ARS", min_value=0.0, step=100.0, key="pa_pago")
-            p_usd = c2.number_input("Pago en USD", min_value=0.0, step=1.0, key="pu_pago")
-            if st.button("Registrar pago"):
-                db.registrar_pago(etiquetas[op_sel], p_ars, p_usd)
-                st.success("Pago registrado.")
+            op_sel = st.selectbox("Operación", list(deudas.keys()))
+            op = deudas[op_sel]
+            with st.form("form_pago", clear_on_submit=True):
+                c1, c2 = st.columns(2)
+                p_ars = c1.number_input("Pago en ARS", min_value=0.0, step=100.0, key="pa_pago")
+                p_usd = c2.number_input("Pago en USD", min_value=0.0, step=1.0, key="pu_pago")
+                registrar = st.form_submit_button("Registrar pago", type="primary")
+            if registrar:
+                if p_ars <= 0 and p_usd <= 0:
+                    st.error("Ingresá un monto en pesos o en dólares.")
+                else:
+                    ap_ars, ap_usd = db.registrar_pago(int(op.id), p_ars, p_usd)
+                    sobra_ars, sobra_usd = p_ars - ap_ars, p_usd - ap_usd
+                    vuelto = ""
+                    if sobra_ars > 0.005 or sobra_usd > 0.005:
+                        vuelto = (f"El pago superaba la deuda: se registró solo lo que debía. "
+                                  f"Sobran ARS $ {sobra_ars:,.2f} · USD {sobra_usd:,.2f} (vuelto).")
+                    st.session_state["aviso_pago"] = (
+                        f"Pago registrado a {op.cliente}: ARS $ {ap_ars:,.2f} · USD {ap_usd:,.2f}.", vuelto)
+                    st.rerun()
 
 # =====================================================================
 # 3. ESTADÍSTICAS
@@ -335,19 +406,20 @@ def _presupuestos():
         cliente = {"nombre": st.text_input("Nombre del cliente"), "telefono_wp": st.text_input("WhatsApp")}
 
     st.subheader("Productos")
-    productos = db.listar_productos()
-    nombres = {p["descripcion"]: p for p in productos}
+    nombres = _etiquetas_productos(db.listar_productos())
     elegidos = st.multiselect("Productos", list(nombres.keys()))
     items = []
     for nom in elegidos:
         p = nombres[nom]
-        c1, c2, c3 = st.columns([4, 1, 2])
+        c1, c2, c3, c4 = st.columns([4, 1, 2, 2])
         c1.write(nom)
         cant = c2.number_input("Cant.", min_value=1, value=1, step=1, key=f"pres_cant_{p['id']}")
         precio_ars = c3.number_input("Precio ARS", min_value=0.0, value=float(p["precio_ars"]),
                                      step=100.0, key=f"pres_pa_{p['id']}")
-        items.append({"descripcion": nom, "cantidad": int(cant), "precio_ars": precio_ars,
-                      "precio_usd": p["precio_usd"], "imagen": p["imagen"]})
+        precio_usd = c4.number_input("Precio USD", min_value=0.0, value=float(p["precio_usd"]),
+                                     step=1.0, key=f"pres_pu_{p['id']}")
+        items.append({"descripcion": p["descripcion"], "cantidad": int(cant), "precio_ars": precio_ars,
+                      "precio_usd": precio_usd, "imagen": p["imagen"]})
 
     st.subheader("Servicio técnico")
     servicios = []
