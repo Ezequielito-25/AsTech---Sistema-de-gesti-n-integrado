@@ -1,10 +1,10 @@
-"""Datos del presupuesto mensual. Usa la misma base astech.db que la tienda (tablas con prefijo pres_)."""
+"""Datos del presupuesto mensual. Tablas con prefijo pres_, en la misma base que los otros sistemas."""
 import calendar
 from datetime import date
 
 import pandas as pd
 
-from db import conectar, una_vez
+from comun.db import conectar, una_vez
 
 CATEGORIAS = ["Necesidad", "Deseo", "Ahorro"]
 

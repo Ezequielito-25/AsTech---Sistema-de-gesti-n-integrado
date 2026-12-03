@@ -253,6 +253,25 @@ hr {
     border-color: var(--borde) !important;
 }
 
+/* ---------- Tarjetas del panel de entrada ---------- */
+[class*="st-key-tarjeta_"] {
+    background: var(--tarjeta);
+    border: 1px solid var(--borde) !important;
+    border-radius: 20px !important;
+    padding: 10px 6px;
+    box-shadow: 0 6px 20px rgba(31, 59, 45, 0.07);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    height: 100%;
+}
+[class*="st-key-tarjeta_"]:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px rgba(31, 59, 45, 0.12);
+}
+.tarjeta-icono {
+    font-size: 2.6rem;
+    line-height: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         transition: none !important;

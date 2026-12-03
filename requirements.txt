@@ -1,5 +1,6 @@
-streamlit
+streamlit>=1.50
 pandas
 reportlab
 openpyxl
-psycopg[binary,pool]
+psycopg[binary,pool]>=3.2
+psycopg-pool>=3.2

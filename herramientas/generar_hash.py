@@ -1,10 +1,13 @@
-"""Genera los datos de login para los secrets. Ejecutar una vez: python generar_hash.py
+"""Genera los datos de login para los secrets. Ejecutar una vez, desde la carpeta del proyecto: python herramientas/generar_hash.py
 Copiá lo que imprime en la sección [auth] de .streamlit/secrets.toml (o en los secrets de la app).
 """
 import getpass
 import secrets
+import sys
+from pathlib import Path
 
-from auth import hashear
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # para encontrar la carpeta comun/
+from comun.auth import hashear  # noqa: E402
 
 usuario = input("Usuario: ").strip()
 clave = getpass.getpass("Contraseña nueva: ")

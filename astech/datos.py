@@ -1,128 +1,13 @@
-"""Base de datos de AsTech (PostgreSQL en Supabase). Todas las funciones de acceso a datos viven aquí.
-
-La conexión sale de la variable de entorno DATABASE_URL o de los secretos de Streamlit ([db] url = "...").
-"""
-import atexit
+"""Datos de AsTech (tienda y servicio técnico): productos, clientes, operaciones e imágenes."""
 import functools
 import json
-import os
 import re
-import threading
-import time
-import unicodedata
 from datetime import datetime
 
 import pandas as pd
 import psycopg
-from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
 
-# Conexiones abiertas que se reutilizan. Abrir una conexión nueva a Supabase tarda bastante
-# (está lejos), así que se abren pocas y se van prestando a cada consulta.
-POOL_MIN = 1
-POOL_MAX = 4
-# Si una conexión estuvo quieta más de esto, se verifica que siga viva antes de usarla
-SEGUNDOS_SIN_VERIFICAR = 30
-
-
-def _cadena_conexion():
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        try:
-            import streamlit as st
-            url = st.secrets["db"]["url"]
-        except Exception:
-            url = None
-    if not url:
-        raise RuntimeError('Falta la cadena de conexión a la base: cargala en los secretos como [db] url = "..."')
-    return url
-
-
-_pool = None
-_pool_lock = threading.Lock()
-_ultimo_uso = {}  # id(conexión) -> momento en que se devolvió al pool
-
-
-def _verificar(conexion):
-    """Antes de prestar una conexión que estuvo quieta un rato, comprueba que el servidor no la haya cerrado."""
-    if time.monotonic() - _ultimo_uso.get(id(conexion), 0) > SEGUNDOS_SIN_VERIFICAR:
-        ConnectionPool.check_connection(conexion)
-
-
-def _obtener_pool():
-    global _pool
-    if _pool is None:
-        with _pool_lock:
-            if _pool is None:
-                _pool = ConnectionPool(
-                    _cadena_conexion(), min_size=POOL_MIN, max_size=POOL_MAX,
-                    kwargs={"row_factory": dict_row}, check=_verificar,
-                    max_idle=300, timeout=20, name="astech", open=True,
-                )
-                atexit.register(_pool.close)  # al terminar un script, cierra las conexiones prolijamente
-    return _pool
-
-
-class _Conexion:
-    """Envoltorio fino sobre psycopg: acepta '?' como marcador (como en SQLite) y devuelve filas tipo dict.
-    close() no cierra la conexión: la devuelve al pool para la próxima consulta."""
-
-    def __init__(self):
-        self._pool = _obtener_pool()
-        self._c = self._pool.getconn()
-
-    def execute(self, sql, params=None):
-        return self._c.execute(sql.replace("?", "%s"), params or None)
-
-    def commit(self):
-        self._c.commit()
-
-    def rollback(self):
-        self._c.rollback()
-
-    def close(self):
-        if self._c is None:
-            return
-        c, self._c = self._c, None
-        _ultimo_uso[id(c)] = time.monotonic()
-        # Si quedó algo sin confirmar (por un error a mitad de camino), el pool lo descarta solo
-        self._pool.putconn(c)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        self.close()
-
-    def __del__(self):
-        # Red de seguridad: si una función falla antes de llamar a close(), la conexión vuelve igual al pool
-        try:
-            self.close()
-        except Exception:
-            pass
-
-
-def conectar():
-    return _Conexion()
-
-
-def una_vez(funcion):
-    """Ejecuta la función solo la primera vez que se llama (mientras la app siga abierta).
-    Sirve para no revisar/crear las tablas en cada clic. Si falla, se reintenta la próxima vez."""
-    hecho = False
-    lock = threading.Lock()
-
-    @functools.wraps(funcion)
-    def envoltura():
-        nonlocal hecho
-        if hecho:
-            return
-        with lock:
-            if not hecho:
-                funcion()
-                hecho = True
-
-    return envoltura
+from comun.db import conectar, digitos, normalizar, una_vez
 
 
 @una_vez
@@ -245,15 +130,8 @@ def listar_productos():
     return [dict(f) for f in filas]
 
 
-def obtener_producto(producto_id):
-    con = conectar()
-    fila = con.execute("SELECT * FROM productos WHERE id = ?", (producto_id,)).fetchone()
-    con.close()
-    return dict(fila) if fila else None
-
-
 def _solo_alfanumerico(texto):
-    return re.sub(r"[^a-z0-9]", "", _normalizar(texto))
+    return re.sub(r"[^a-z0-9]", "", normalizar(texto))
 
 
 def buscar_productos(texto):
@@ -262,11 +140,11 @@ def buscar_productos(texto):
     texto = (texto or "").strip()
     if not texto:
         return productos
-    buscado = _normalizar(texto)
+    buscado = normalizar(texto)
     serie_buscada = _solo_alfanumerico(texto)
     resultado = []
     for p in productos:
-        por_nombre = buscado in _normalizar(p["descripcion"])
+        por_nombre = buscado in normalizar(p["descripcion"])
         por_serie = bool(serie_buscada) and serie_buscada in _solo_alfanumerico(p["numero_serie"] or "")
         if por_nombre or por_serie:
             resultado.append(p)
@@ -325,13 +203,6 @@ def listar_clientes():
     return [dict(f) for f in filas]
 
 
-def obtener_cliente(cliente_id):
-    con = conectar()
-    fila = con.execute("SELECT * FROM clientes WHERE id = ?", (cliente_id,)).fetchone()
-    con.close()
-    return dict(fila) if fila else None
-
-
 # ---------------------------------------------------------------- OPERACIONES
 def registrar_operacion(tipo, cliente_id, fecha, descripcion, monto_ars, monto_usd,
                         pagado_ars, pagado_usd, items=None):
@@ -368,15 +239,6 @@ def registrar_pago(operacion_id, pagado_ars, pagado_usd):
     )
     con.commit()
     con.close()
-
-
-def items_de_operacion(operacion_id):
-    con = conectar()
-    filas = con.execute(
-        "SELECT * FROM operacion_items WHERE operacion_id = ?", (operacion_id,)
-    ).fetchall()
-    con.close()
-    return [dict(f) for f in filas]
 
 
 COLUMNAS_OPERACIONES = ["id", "tipo", "fecha", "cliente", "telefono_wp", "descripcion",
@@ -423,24 +285,18 @@ def clientes_deudores():
     )
 
 
-def _normalizar(texto):
-    """Pasa a minúsculas y quita acentos, para que 'lópez' encuentre 'Lopez'."""
-    texto = unicodedata.normalize("NFD", str(texto or ""))
-    return "".join(c for c in texto if unicodedata.category(c) != "Mn").lower()
-
-
 def buscar_clientes(texto):
     """Busca por cualquier parte del nombre (apellido incluido) o por número de WhatsApp."""
     clientes = listar_clientes()
     texto = (texto or "").strip()
     if not texto:
         return clientes
-    buscado = _normalizar(texto)
-    digitos = re.sub(r"\D", "", texto)
+    buscado = normalizar(texto)
+    numero = digitos(texto)
     resultado = []
     for c in clientes:
-        por_nombre = buscado in _normalizar(c["nombre"])
-        por_numero = bool(digitos) and digitos in re.sub(r"\D", "", c["telefono_wp"] or "")
+        por_nombre = buscado in normalizar(c["nombre"])
+        por_numero = bool(numero) and numero in digitos(c["telefono_wp"])
         if por_nombre or por_numero:
             resultado.append(c)
     return resultado

@@ -5,7 +5,8 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-import amway_db as adb
+from amway import datos as adb
+from comun.db import normalizar
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
          "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -55,7 +56,7 @@ def _tabla_mes(tipo, anio, mes):
     df = adb.listar(tipo, anio, mes).drop(columns=["numero"])
     with st.form(f"form_amway_{tipo}_{anio}_{mes}"):
         st.caption("Podés editar cualquier celda, agregar filas o borrarlas. Después tocá Guardar.")
-        editado = st.data_editor(df, num_rows="dynamic", hide_index=True, use_container_width=True,
+        editado = st.data_editor(df, num_rows="dynamic", hide_index=True, width="stretch",
                                  column_config=_config_tabla(df), key=f"ed_amway_{tipo}_{anio}_{mes}")
         guardar = st.form_submit_button("💾 Guardar", type="primary")
     if guardar:
@@ -150,7 +151,7 @@ def _buscar_personas():
 
 # ---------------------------------------------------------------- CATÁLOGO DE PRODUCTOS
 def _catalogo():
-    from amway_catalogo_web import CATALOGO_WEB
+    from amway.catalogo_web import CATALOGO_WEB
 
     st.markdown("Cargá tus productos Amway con su descripción, beneficios y precios. Después los elegís "
                 "en la columna de producto de cada compra.")
@@ -159,15 +160,15 @@ def _catalogo():
         st.markdown("Trae los productos de Soluciones, Nutrición, Belleza, Cuidado Personal y Hogar, "
                     "con accesorios. Los tonos de una misma línea van en una sola ficha. "
                     "No duplica lo que ya tengas cargado.")
-        ya = {adb._normalizar(n) for n in adb.nombres_productos_amway()}
+        ya = {normalizar(n) for n in adb.nombres_productos_amway()}
         vista = pd.DataFrame([{
             "Categoría": it["categoria"],
             "Producto": it["nombre"],
             "Precio cliente (ARS)": it.get("precio_cliente"),
             "Beneficios": len(it.get("beneficios", [])),
-            "Ya cargado": "Sí" if adb._normalizar(it["nombre"]) in ya else "No",
+            "Ya cargado": "Sí" if normalizar(it["nombre"]) in ya else "No",
         } for it in CATALOGO_WEB])
-        st.dataframe(vista, hide_index=True, use_container_width=True,
+        st.dataframe(vista, hide_index=True, width="stretch",
                      column_config={"Precio cliente (ARS)": st.column_config.NumberColumn(format="$ %.2f")})
         st.caption("El sitio muestra un solo precio. El de empresario queda vacío: completalo editando "
                    "cada producto. Los precios pueden cambiar en el sitio.")
@@ -303,7 +304,7 @@ def _estadisticas_altas():
     por_mes = fechas[fechas.dt.year == anio].dt.month.value_counts().reindex(range(1, 13), fill_value=0)
     tabla_mes = pd.DataFrame({"Mes": MESES, "Nuevos asociados": por_mes.values})
     st.bar_chart(tabla_mes.set_index("Mes"))
-    st.dataframe(tabla_mes, hide_index=True, use_container_width=True)
+    st.dataframe(tabla_mes, hide_index=True, width="stretch")
 
     st.subheader("Altas por día")
     rango = st.date_input("Período", value=(hoy - timedelta(days=29), hoy), format="DD/MM/YYYY",
@@ -317,7 +318,7 @@ def _estadisticas_altas():
     tabla_dia = pd.DataFrame({"Día": dias, "Nuevos asociados": [int(conteo.get(d, 0)) for d in dias]})
     st.caption(f"Total del período: {int(tabla_dia['Nuevos asociados'].sum())} asociado(s)")
     st.bar_chart(tabla_dia.set_index("Día"))
-    st.dataframe(tabla_dia, hide_index=True, use_container_width=True)
+    st.dataframe(tabla_dia, hide_index=True, width="stretch")
 
     st.subheader("¿Quiénes se asociaron un día?")
     dia_sel = st.date_input("Día", value=hoy, format="DD/MM/YYYY", key="aso_dia")
@@ -327,12 +328,12 @@ def _estadisticas_altas():
     else:
         st.dataframe(del_dia[["nombre", "telefono", "patrocinador"]].rename(columns={
             "nombre": "Nombre", "telefono": "Teléfono", "patrocinador": "Patrocinador"}),
-            hide_index=True, use_container_width=True)
+            hide_index=True, width="stretch")
 
     st.subheader("Altas por año")
     por_anio = fechas.dt.year.value_counts().sort_index()
     st.dataframe(pd.DataFrame({"Año": por_anio.index, "Nuevos asociados": por_anio.values}),
-                 hide_index=True, use_container_width=True)
+                 hide_index=True, width="stretch")
 
 
 def _lista_asociados():
@@ -390,7 +391,7 @@ def _resumen():
     df = df.rename(columns={
         "mes": "Mes", "ventas_clientes": "Ventas clientes", "puntos_clientes": "Puntos clientes",
         "ventas_asociados": "Ventas asociados", "puntos_asociados": "Puntos asociados"})
-    st.dataframe(df, hide_index=True, use_container_width=True, column_config={
+    st.dataframe(df, hide_index=True, width="stretch", column_config={
         "Ventas clientes": st.column_config.NumberColumn(format="$%.0f"),
         "Ventas asociados": st.column_config.NumberColumn(format="$%.0f"),
     })
@@ -405,13 +406,11 @@ def _resumen():
 
 # ---------------------------------------------------------------- PUNTO DE ENTRADA
 def render():
-    """Se llama desde app.py cuando está elegida la sección Amway."""
+    """Punto de entrada del sistema Amway (se llama desde el panel principal)."""
     adb.crear_tablas()
-    st.title("🌿 Amway")
-    seccion = st.radio("Amway", ["📅 Ventas del mes", "🔎 Buscar y editar personas", "🤝 Asociados",
-                                 "🧴 Catálogo", "📊 Resumen anual"],
-                       horizontal=True, label_visibility="collapsed", key="amway_seccion")
-    st.markdown("---")
+    seccion = st.sidebar.radio("Menú", ["📅 Ventas del mes", "🔎 Buscar y editar personas", "🤝 Asociados",
+                                        "🧴 Catálogo", "📊 Resumen anual"], key="amway_seccion")
+    st.title(f"🌿 Amway · {seccion.split(' ', 1)[1]}")
     if seccion == "📅 Ventas del mes":
         _ventas_del_mes()
     elif seccion == "🔎 Buscar y editar personas":

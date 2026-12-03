@@ -1,12 +1,10 @@
 """Datos del apartado Amway. Tabla propia (prefijo amway_), separada de los clientes de la tienda."""
-import re
 import psycopg
-import unicodedata
 from datetime import datetime
 
 import pandas as pd
 
-from db import conectar, una_vez
+from comun.db import conectar, digitos, normalizar, una_vez
 
 COLUMNAS = ["numero", "nombre", "telefono", "direccion", "fecha", "descripcion", "valor", "puntos"]
 
@@ -61,11 +59,6 @@ def crear_tablas():
     """)
     con.commit()
     con.close()
-
-
-def _normalizar(texto):
-    texto = unicodedata.normalize("NFD", str(texto or ""))
-    return "".join(c for c in texto if unicodedata.category(c) != "Mn").lower()
 
 
 def _txt(valor):
@@ -129,12 +122,12 @@ def listar_productos_amway(texto=""):
     filas = con.execute("SELECT * FROM amway_productos ORDER BY lower(nombre)").fetchall()
     con.close()
     productos = [dict(f) for f in filas]
-    buscado = _normalizar((texto or "").strip())
+    buscado = normalizar((texto or "").strip())
     if not buscado:
         return productos
     return [p for p in productos
-            if buscado in _normalizar(p["nombre"]) or buscado in _normalizar(p["descripcion"])
-            or buscado in _normalizar(p["beneficios"])]
+            if buscado in normalizar(p["nombre"]) or buscado in normalizar(p["descripcion"])
+            or buscado in normalizar(p["beneficios"])]
 
 
 def agregar_producto_amway(nombre, descripcion, beneficios, categoria=None, codigo_sitio=None,
@@ -176,10 +169,10 @@ def actualizar_producto_amway(producto_id, nombre, descripcion, beneficios,
 
 def importar_catalogo_web(items):
     """Carga los productos que todavía no están en el catálogo. Devuelve (cantidad_cargada, nombres_omitidos)."""
-    existentes = {_normalizar(n) for n in nombres_productos_amway()}
+    existentes = {normalizar(n) for n in nombres_productos_amway()}
     cargados, omitidos = 0, []
     for it in items:
-        if _normalizar(it["nombre"]) in existentes:
+        if normalizar(it["nombre"]) in existentes:
             omitidos.append(it["nombre"])
             continue
         beneficios = "\n".join(f"- {b}" for b in it.get("beneficios", [])) or None
@@ -187,7 +180,7 @@ def importar_catalogo_web(items):
                                   categoria=it.get("categoria"), codigo_sitio=it.get("codigo"),
                                   precio_cliente=it.get("precio_cliente")):
             cargados += 1
-            existentes.add(_normalizar(it["nombre"]))
+            existentes.add(normalizar(it["nombre"]))
     return cargados, omitidos
 
 
@@ -197,10 +190,6 @@ def eliminar_producto_amway(producto_id):
     con.execute("DELETE FROM amway_productos WHERE id = ?", (producto_id,))
     con.commit()
     con.close()
-
-
-def _digitos(texto):
-    return re.sub(r"\D", "", str(texto or ""))
 
 
 def alta_asociado(nombre, telefono, email, direccion, fecha_alta, patrocinador, notas,
@@ -243,10 +232,10 @@ def buscar_asociados(texto):
     texto = (texto or "").strip()
     if not texto:
         return todos
-    buscado = _normalizar(texto)
-    digitos = _digitos(texto)
+    buscado = normalizar(texto)
+    numero = digitos(texto)
     return [a for a in todos
-            if buscado in _normalizar(a["nombre"]) or (digitos and digitos in _digitos(a["telefono"]))]
+            if buscado in normalizar(a["nombre"]) or (numero and numero in digitos(a["telefono"]))]
 
 
 def actualizar_asociado(asociado_id, nombre, telefono, email, direccion, patrocinador, notas, fecha_alta):
@@ -259,11 +248,11 @@ def actualizar_asociado(asociado_id, nombre, telefono, email, direccion, patroci
          _txt(notas), fecha_alta.isoformat(), asociado_id),
     )
     # Mantiene sincronizadas las compras de la tabla mensual (misma persona = mismo teléfono)
-    tel_viejo = _digitos(anterior["telefono"]) if anterior else ""
+    tel_viejo = digitos(anterior["telefono"]) if anterior else ""
     if tel_viejo:
         filas = con.execute("SELECT id, telefono FROM amway_registros WHERE tipo = 'asociado'").fetchall()
         for f in filas:
-            if _digitos(f["telefono"]) == tel_viejo:
+            if digitos(f["telefono"]) == tel_viejo:
                 con.execute("UPDATE amway_registros SET nombre = ?, telefono = ?, direccion = ? WHERE id = ?",
                             (nombre.strip(), _txt(telefono), _txt(direccion), f["id"]))
     con.commit()
@@ -274,14 +263,14 @@ def importar_asociados_existentes():
     """Crea la ficha de cada asociado que ya figura en las tablas mensuales y todavía no tiene ficha."""
     personas = buscar_personas("asociado", "")
     fichas = listar_asociados()
-    tels = {_digitos(a["telefono"]) for a in fichas if a["telefono"]}
-    nombres = {_normalizar(a["nombre"]) for a in fichas}
+    tels = {digitos(a["telefono"]) for a in fichas if a["telefono"]}
+    nombres = {normalizar(a["nombre"]) for a in fichas}
     hoy = datetime.now().date().isoformat()
     creados = 0
     con = conectar()
     for g in personas:
-        tel = _digitos(g["telefono"])
-        if (tel and tel in tels) or (not tel and _normalizar(g["nombre"]) in nombres):
+        tel = digitos(g["telefono"])
+        if (tel and tel in tels) or (not tel and normalizar(g["nombre"]) in nombres):
             continue
         fechas = [c["fecha"] for c in g["compras"] if c["fecha"]]
         alta = min(fechas) if fechas else hoy
@@ -341,7 +330,7 @@ def buscar_personas(tipo, texto):
 
     grupos = {}
     for f in filas:
-        clave = re.sub(r"\D", "", f["telefono"] or "") or _normalizar(f["nombre"])
+        clave = digitos(f["telefono"]) or normalizar(f["nombre"])
         g = grupos.setdefault(clave, {"nombre": f["nombre"], "telefono": f["telefono"],
                                       "direccion": f["direccion"], "compras": [], "nombres": set()})
         g["nombres"].add(f["nombre"])
@@ -350,17 +339,17 @@ def buscar_personas(tipo, texto):
         g["direccion"] = f["direccion"] or g["direccion"]
         g["compras"].append(dict(f))
 
-    buscado = _normalizar((texto or "").strip())
-    digitos = re.sub(r"\D", "", texto or "")
+    buscado = normalizar((texto or "").strip())
+    numero = digitos(texto)
     resultado = []
     for g in grupos.values():
-        por_nombre = bool(buscado) and any(buscado in _normalizar(n) for n in g["nombres"])
-        por_numero = bool(digitos) and digitos in re.sub(r"\D", "", g["telefono"] or "")
-        if not buscado and not digitos or por_nombre or por_numero:
+        por_nombre = bool(buscado) and any(buscado in normalizar(n) for n in g["nombres"])
+        por_numero = bool(numero) and numero in digitos(g["telefono"])
+        if not buscado and not numero or por_nombre or por_numero:
             g["total_valor"] = sum(c["valor"] for c in g["compras"])
             g["total_puntos"] = sum(c["puntos"] for c in g["compras"])
             resultado.append(g)
-    return sorted(resultado, key=lambda g: _normalizar(g["nombre"]))
+    return sorted(resultado, key=lambda g: normalizar(g["nombre"]))
 
 
 def actualizar_compra(registro_id, fecha, descripcion, valor, puntos):

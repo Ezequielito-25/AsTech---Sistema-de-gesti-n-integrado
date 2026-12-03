@@ -1,4 +1,4 @@
-"""Login de AsTech. La contraseña nunca queda en el código: se guarda como hash PBKDF2 en los secrets."""
+"""Login del sistema (uno solo para los tres sistemas). La contraseña nunca queda en el código: se guarda como hash PBKDF2 en los secrets."""
 import hashlib
 import hmac
 import time

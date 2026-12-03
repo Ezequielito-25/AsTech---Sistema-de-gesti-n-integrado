@@ -5,12 +5,12 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-import db
+from astech import datos as db
 
 COLUMNAS_REQUERIDAS = ["descripcion", "precio_ars", "precio_usd"]
 COLUMNA_OPCIONAL = "imagen"
 # Carpeta con las fotos en tu PC, desde donde se suben a la base al importar
-CARPETA_FOTOS = Path(__file__).parent / "imagenes"
+CARPETA_FOTOS = Path(__file__).resolve().parent.parent / "imagenes"
 
 
 def plantilla_csv():
@@ -90,7 +90,7 @@ def render_importador():
                 return
 
             st.write(f"Se encontraron **{len(df)}** filas. Vista previa:")
-            st.dataframe(df.head(10), use_container_width=True, hide_index=True)
+            st.dataframe(df.head(10), width="stretch", hide_index=True)
 
             if st.button("Cargar todos los productos", type="primary", key="btn_importar"):
                 cargados, errores = importar_productos(df)

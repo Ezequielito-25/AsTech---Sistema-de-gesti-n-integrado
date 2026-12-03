@@ -1,4 +1,4 @@
-"""Pantalla 'Mi presupuesto' dentro de AsTech: ingresos, ahorro primero, gastos y barras de progreso."""
+"""Finanzas personales: ingresos, ahorro primero, gastos y barras de progreso."""
 from datetime import date
 from io import BytesIO
 from xml.sax.saxutils import escape
@@ -11,7 +11,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-import presupuesto_db as pdb
+from finanzas import datos as pdb
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
          "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -63,7 +63,7 @@ def _tabla_pdf(filas, anchos):
 
 
 def _pdf_resumen(anio, mes, r, gastos_df):
-    """Resumen del mes en PDF, con el mismo estilo que los presupuestos de la tienda."""
+    """Resumen del mes en PDF."""
     buffer = BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
                             topMargin=1.5 * cm, bottomMargin=1.5 * cm,
@@ -71,7 +71,7 @@ def _pdf_resumen(anio, mes, r, gastos_df):
     est = getSampleStyleSheet()
     normal = est["Normal"]
     historia = [
-        Paragraph("<b>AsTech</b> — Presupuesto mensual", normal),
+        Paragraph("<b>Finanzas personales</b> — Resumen mensual", normal),
         Spacer(1, 6),
         Paragraph(f"{MESES[mes - 1]} {anio}", est["Title"]),
     ]
@@ -274,8 +274,9 @@ def _pantalla_anio(anio):
 
 # ---------------------------------------------------------------- PUNTO DE ENTRADA
 def render():
-    """Se llama desde app.py cuando está elegida la sección 'Mi presupuesto'."""
+    """Punto de entrada del sistema Finanzas personales (se llama desde el panel principal)."""
     pdb.crear_tablas()
+    st.title("💰 Finanzas personales")
     hoy = date.today()
     c1, c2 = st.columns([1, 2])
     anio = int(c1.number_input("Año", min_value=2020, max_value=2100, value=hoy.year, step=1,

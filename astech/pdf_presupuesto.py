@@ -9,7 +9,7 @@ from reportlab.lib.units import cm
 from reportlab.platypus import (Image, Paragraph, SimpleDocTemplate, Spacer,
                                 Table, TableStyle)
 
-from db import leer_imagen
+from astech.datos import leer_imagen
 
 NOMBRE_EMPRESA = "AsTech"
 SUBTITULO = "Tienda Informática y Servicio Técnico"
