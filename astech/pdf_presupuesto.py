@@ -11,6 +11,7 @@ from reportlab.platypus import (Image, Paragraph, SimpleDocTemplate, Spacer,
                                 Table, TableStyle)
 
 from astech.datos import leer_imagen
+from comun.formato import dolares, pesos
 
 NOMBRE_EMPRESA = "AsTech"
 SUBTITULO = "Tienda Informática y Servicio Técnico"
@@ -18,9 +19,7 @@ VALIDEZ_DIAS = 7
 
 
 def _fmt(valor, moneda):
-    if moneda == "ARS":
-        return f"$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"US$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return pesos(valor, 2) if moneda == "ARS" else dolares(valor, 2)
 
 
 def generar_presupuesto(cliente, items, servicios, notas="", moneda_principal="ARS"):

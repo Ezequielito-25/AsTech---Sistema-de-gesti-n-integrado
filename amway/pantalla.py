@@ -7,6 +7,8 @@ import streamlit as st
 
 from amway import datos as adb
 from comun import ui
+from comun.formato import numero, pesos
+from comun.formato import fecha as ver_fecha
 from comun.db import normalizar
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
@@ -48,8 +50,8 @@ def _metricas(tipo, anio, mes):
     t = adb.totales(tipo, anio, mes)
     c1, c2, c3 = st.columns(3)
     c1.metric("Compras cargadas", t["filas"])
-    c2.metric("Total ventas", f"$ {t['ventas']:,.0f}")
-    c3.metric("Total de puntos", f"{t['puntos']:,.0f}")
+    c2.metric("Total ventas", pesos(t['ventas']))
+    c3.metric("Total de puntos", numero(t['puntos']))
 
 
 def _tabla_mes(tipo, anio, mes):
@@ -145,7 +147,7 @@ def _buscar_personas():
     catalogo = adb.nombres_productos_amway()
     for g in personas[:50]:
         titulo = (f"{g['nombre']} · {g['telefono'] or 'sin teléfono'} · "
-                  f"$ {g['total_valor']:,.0f} · {g['total_puntos']:,.0f} pts")
+                  f"{pesos(g['total_valor'])} · {numero(g['total_puntos'])} pts")
         with st.expander(titulo):
             _editar_persona(g, tipo, catalogo)
 
@@ -215,8 +217,8 @@ def _catalogo():
                 st.markdown(f"**Beneficios:**\n{p['beneficios']}")
             pr_cli = p.get("precio_cliente")
             pr_emp = p.get("precio_empresario")
-            st.markdown(f"**Precio cliente:** {'$ {:,.2f}'.format(pr_cli) if pr_cli else 'sin precio'}  ·  "
-                        f"**Precio empresario:** {'$ {:,.2f}'.format(pr_emp) if pr_emp else 'sin cargar'}")
+            st.markdown(f"**Precio cliente:** {pesos(pr_cli) if pr_cli else 'sin precio'}  ·  "
+                        f"**Precio empresario:** {pesos(pr_emp) if pr_emp else 'sin cargar'}")
             with st.form(f"form_cat_{pid}"):
                 n = st.text_input("Nombre", value=p["nombre"], key=f"cn_{pid}")
                 d = st.text_area("Descripción", value=p["descripcion"] or "", key=f"cdsc_{pid}")
@@ -350,7 +352,7 @@ def _lista_asociados():
         return
     st.caption(f"{len(fichas)} asociado(s)")
     for a in fichas[:80]:
-        titulo = f"{a['nombre']} · {a['telefono'] or 'sin teléfono'} · alta {a['fecha_alta']}"
+        titulo = f"{a['nombre']} · {a['telefono'] or 'sin teléfono'} · alta {ver_fecha(a['fecha_alta'])}"
         with st.expander(titulo):
             aid = a["id"]
             with st.form(f"form_ficha_{aid}"):
@@ -397,10 +399,10 @@ def _resumen():
         "Ventas asociados": st.column_config.NumberColumn(format="localized"),
     })
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Ventas clientes del año", f"$ {df['Ventas clientes'].sum():,.0f}")
-    c2.metric("Puntos clientes del año", f"{df['Puntos clientes'].sum():,.0f}")
-    c3.metric("Ventas asociados del año", f"$ {df['Ventas asociados'].sum():,.0f}")
-    c4.metric("Puntos asociados del año", f"{df['Puntos asociados'].sum():,.0f}")
+    c1.metric("Ventas clientes del año", pesos(df['Ventas clientes'].sum()))
+    c2.metric("Puntos clientes del año", numero(df['Puntos clientes'].sum()))
+    c3.metric("Ventas asociados del año", pesos(df['Ventas asociados'].sum()))
+    c4.metric("Puntos asociados del año", numero(df['Puntos asociados'].sum()))
     st.subheader("Puntos por mes")
     st.bar_chart(df.set_index("Mes")[["Puntos clientes", "Puntos asociados"]])
 

@@ -11,6 +11,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from comun.formato import pesos
 from finanzas import datos as pdb
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
@@ -20,7 +21,7 @@ AZUL = colors.HexColor("#1F3A5F")
 
 
 def _money(valor):
-    return f"$ {valor:,.0f}"
+    return pesos(valor, 0)
 
 
 def _col_dia(label):

@@ -43,9 +43,9 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
 }
 
 .block-container {
-    max-width: 1120px;
-    padding-top: 1.4rem !important;
-    padding-bottom: 5rem !important;
+    max-width: 1180px !important;
+    padding: 1.4rem 2rem 5rem !important;
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom)) !important;
 }
 
 /* ---------- Títulos ---------- */
@@ -299,16 +299,113 @@ hr { border-color: var(--linea) !important; }
 .login-titulo { font-size: 2rem; font-weight: 800; letter-spacing: -.03em; color: var(--tinta); margin-top: .9rem; }
 .login-sub { color: var(--gris); margin-top: .2rem; }
 
-/* ---------- Celular: íconos de inicio en fila y más chicos ---------- */
+/* =====================================================================
+   ADAPTACIÓN A CADA PANTALLA
+   ===================================================================== */
+
+/* ---------- Monitores grandes: más ancho útil y todo un poco más grande ---------- */
+@media (min-width: 1600px) {
+    .block-container { max-width: 1440px !important; padding-left: 3rem !important; padding-right: 3rem !important; }
+    .st-key-inicio_apps { max-width: 760px; }
+    [class*="st-key-app_"] button { width: 176px; padding-top: 170px !important; }
+    [class*="st-key-app_"] button::before { width: 144px; height: 144px; margin-left: -72px; border-radius: 32px; }
+    [class*="st-key-app_"] button p { font-size: 1.2rem !important; }
+    .inicio-saludo { font-size: 3.4rem; }
+}
+@media (min-width: 1900px) { html { font-size: 17px; } }
+@media (min-width: 2400px) {
+    html { font-size: 19px; }
+    .block-container { max-width: 1760px !important; }
+}
+
+/* ---------- Notebooks (pantallas bajas): menos espacio vacío arriba ---------- */
+@media (max-height: 820px) and (min-width: 641px) {
+    .inicio { padding-top: 3vh; padding-bottom: 1.6rem; }
+    .login-cabecera { padding-top: 4vh; }
+    .st-key-inicio_salir { margin-top: 2rem; }
+}
+
+/* ---------- Tablets y notebooks chicas: métricas de a dos por fila ---------- */
+@media (max-width: 1024px) {
+    .block-container { padding-left: 1.4rem !important; padding-right: 1.4rem !important; }
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) {
+        flex-wrap: wrap !important;
+        gap: .75rem !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"] {
+        flex: 1 1 calc(50% - .75rem) !important;
+        min-width: calc(50% - .75rem) !important;
+        width: auto !important;
+    }
+}
+
+/* ---------- Celulares ---------- */
 @media (max-width: 640px) {
+    .block-container { padding: .8rem .85rem 4rem !important; }
+    h1 { font-size: 1.6rem !important; }
+    h2 { font-size: 1.3rem !important; }
+    h3 { font-size: 1.12rem !important; }
+
+    /* Inicio: los tres íconos en fila, como en el iPhone */
     .st-key-inicio_apps [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .4rem !important; }
     .st-key-inicio_apps [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 0 !important; width: auto !important; }
     [class*="st-key-app_"] button { width: 96px; padding-top: 96px !important; }
     [class*="st-key-app_"] button::before { width: 80px; height: 80px; margin-left: -40px; border-radius: 18px; }
     [class*="st-key-app_"] button p { font-size: .92rem !important; }
     .app-sub { display: none; }
+    .inicio { padding-top: 5vh; }
     .inicio-saludo { font-size: 2.2rem; }
+
+    /* Barra superior en una sola línea: Inicio · logo · Salir */
+    .st-key-barra { top: .4rem; border-radius: 20px; padding: .35rem .5rem; }
+    .st-key-barra [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .4rem !important; }
+    .st-key-barra [data-testid="stColumn"] { min-width: 0 !important; width: auto !important; flex: 1 1 auto !important; }
     .marca span { display: none; }
+
+    /* Menú de secciones: se acomoda en dos renglones, así se ven siempre todas */
+    [class*="st-key-menu_"] [role="radiogroup"] { flex-wrap: wrap !important; justify-content: center; }
+    [class*="st-key-menu_"] button[data-variant="segmented_control"] { padding: .45rem .8rem !important; }
+
+    /* Pestañas internas: se deslizan con el dedo en vez de amontonarse */
+    [data-testid="stTabs"] [role="tablist"] {
+        flex-wrap: nowrap !important;
+        justify-content: flex-start;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    [data-testid="stTabs"] [role="tablist"]::-webkit-scrollbar { display: none; }
+    [data-testid="stTab"] {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        padding: .45rem .85rem !important;
+    }
+
+    /* Métricas de a dos por fila (en lugar de una debajo de otra) */
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) {
+        flex-direction: row !important;
+    }
+    [data-testid="stMetric"] { padding: .8rem .9rem !important; }
+    [data-testid="stMetricValue"] { font-size: 1.45rem !important; }
+
+    /* Tarjetas y formularios más compactos */
+    [data-testid="stForm"] { padding: .9rem !important; border-radius: 18px !important; }
+    [data-testid="stExpander"] details { border-radius: 18px !important; }
+
+    /* Botones cómodos para el dedo (mínimo 44 px, como pide Apple) */
+    button[kind^="primary"], button[kind="secondary"], button[kind="secondaryFormSubmit"],
+    [data-testid="stDownloadButton"] button { min-height: 44px; }
+
+    /* Letra de 16 px en los campos: así el iPhone no hace zoom al tocarlos */
+    input, textarea, [data-baseweb="select"] div { font-size: 16px !important; }
+}
+
+/* ---------- Pantallas táctiles: sin efecto "hover" que queda trabado al tocar ---------- */
+@media (hover: none) {
+    button[kind^="primary"]:hover, button[kind="secondary"]:hover, button[kind="secondaryFormSubmit"]:hover,
+    [data-testid="stDownloadButton"] button:hover, [class*="st-key-app_"] button:hover {
+        transform: none;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

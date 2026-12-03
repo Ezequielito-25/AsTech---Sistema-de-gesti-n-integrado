@@ -10,6 +10,7 @@ import threading
 import time
 import unicodedata
 
+from psycopg.pq import TransactionStatus
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -52,36 +53,62 @@ def _obtener_pool():
             if _pool is None:
                 _pool = ConnectionPool(
                     _cadena_conexion(), min_size=POOL_MIN, max_size=POOL_MAX,
-                    kwargs={"row_factory": dict_row}, check=_verificar,
+                    kwargs={"row_factory": dict_row, "autocommit": True}, check=_verificar,
                     max_idle=300, timeout=20, name="gestion", open=True,
                 )
                 atexit.register(_pool.close)  # al terminar un script, cierra las conexiones prolijamente
     return _pool
 
 
+def _es_lectura(sql):
+    """True si la consulta solo lee (SELECT / WITH), sin contar comentarios del principio."""
+    for linea in sql.lstrip().splitlines():
+        linea = linea.strip()
+        if linea and not linea.startswith("--"):
+            return linea.split(None, 1)[0].upper() in ("SELECT", "WITH")
+    return True
+
+
 class _Conexion:
     """Envoltorio fino sobre psycopg: acepta '?' como marcador (como en SQLite) y devuelve filas tipo dict.
-    close() no cierra la conexión: la devuelve al pool para la próxima consulta."""
+    close() no cierra la conexión: la devuelve al pool para la próxima consulta.
+
+    Velocidad: Supabase está en EE.UU. y cada ida y vuelta tarda ~0,25 s. Las lecturas van directo
+    (1 ida y vuelta). Las escrituras abren una transacción (BEGIN) y quedan firmes recién con commit():
+    si algo falla a mitad de camino, nada queda guardado a medias."""
 
     def __init__(self):
         self._pool = _obtener_pool()
         self._c = self._pool.getconn()
 
+    def _en_transaccion(self):
+        return self._c.info.transaction_status != TransactionStatus.IDLE
+
     def execute(self, sql, params=None):
+        if not self._en_transaccion() and not _es_lectura(sql):
+            self._c.execute("BEGIN")
         return self._c.execute(sql.replace("?", "%s"), params or None)
 
     def commit(self):
-        self._c.commit()
+        if self._en_transaccion():
+            self._c.execute("COMMIT")
 
     def rollback(self):
-        self._c.rollback()
+        if self._en_transaccion():
+            self._c.execute("ROLLBACK")
 
     def close(self):
         if self._c is None:
             return
-        c, self._c = self._c, None
+        c = self._c
+        try:
+            # Una escritura que no llegó al commit (por un error) se descarta
+            if self._en_transaccion():
+                c.execute("ROLLBACK")
+        except Exception:
+            pass
+        self._c = None
         _ultimo_uso[id(c)] = time.monotonic()
-        # Si quedó algo sin confirmar (por un error a mitad de camino), el pool lo descarta solo
         self._pool.putconn(c)
 
     def __enter__(self):

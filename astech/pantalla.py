@@ -11,11 +11,29 @@ from astech import datos as db
 from astech.importar import render_importador
 from astech.pdf_presupuesto import generar_presupuesto
 from comun import ui
+from comun.formato import dolares, pesos
+from comun.formato import fecha as ver_fecha
 
 
 def limpiar_wp(numero):
     """Deja solo dígitos para poder armar el link de WhatsApp."""
     return re.sub(r"\D", "", numero or "")
+
+
+def _mostrar_tabla(df, columnas):
+    """Tabla con títulos en castellano, plata con formato argentino y fechas DD/MM/AAAA."""
+    df = df.rename(columns=columnas)
+    if "Tipo" in df.columns:
+        df["Tipo"] = df["Tipo"].map({"venta": "Venta", "reparacion": "Reparación"}).fillna(df["Tipo"])
+    for col in ("Descripción", "WhatsApp"):
+        if col in df.columns:
+            df[col] = df[col].fillna("")
+    config = {c: st.column_config.NumberColumn(c, format="localized")
+              for c in df.columns if "ARS" in c or "USD" in c}
+    if "Fecha" in df.columns:
+        df["Fecha"] = pd.to_datetime(df["Fecha"]).dt.date
+        config["Fecha"] = st.column_config.DateColumn("Fecha", format="DD/MM/YYYY")
+    st.dataframe(df, hide_index=True, width="stretch", column_config=config)
 
 
 def _etiquetas_productos(productos):
@@ -79,17 +97,16 @@ def _productos():
         col_txt.markdown(
             f"**{p['descripcion']}**  \n"
             f"Serie: {p['numero_serie'] or 'sin número de serie'}  \n"
-            f"ARS $ {p['precio_ars']:,.2f} · USD {p['precio_usd']:,.2f}  \n"
-            f"Cargado el {date.fromisoformat(p['creado'][:10]):%d/%m/%Y}"
+            f"{pesos(p['precio_ars'])} · {dolares(p['precio_usd'])}  \n"
+            f"Cargado el {ver_fecha(p['creado'])}"
         )
         with col_txt.expander("Ver historial y editar"):
             ventas = ventas_por_producto.get(p["id"], [])
             if ventas:
                 st.markdown("**Ventas de este producto**")
-                st.dataframe(pd.DataFrame(ventas).rename(columns={
+                _mostrar_tabla(pd.DataFrame(ventas), {
                     "fecha": "Fecha", "cliente": "Cliente", "telefono_wp": "WhatsApp",
-                    "cantidad": "Cant.", "precio_ars": "Precio ARS", "precio_usd": "Precio USD"}),
-                    hide_index=True, width="stretch")
+                    "cantidad": "Cant.", "precio_ars": "Precio ARS", "precio_usd": "Precio USD"})
             else:
                 st.caption("Todavía no se vendió este producto.")
 
@@ -175,7 +192,7 @@ def _clientes():
                 st.info("Este cliente todavía no tiene operaciones.")
             for op in ops:
                 etiqueta = "Venta" if op["tipo"] == "venta" else "Reparación"
-                with st.expander(f"#{op['id']} · {etiqueta} · {op['fecha']} · ARS $ {op['monto_ars']:,.0f}"):
+                with st.expander(f"#{op['id']} · {etiqueta} · {ver_fecha(op['fecha'])} · {pesos(op['monto_ars'])}"):
                     with st.form(f"form_op_{op['id']}"):
                         f_fecha = st.date_input("Fecha de la visita o compra",
                                                 value=date.fromisoformat(op["fecha"]),
@@ -253,7 +270,7 @@ def _clientes():
                 total_ars = sum(i["precio_ars"] * i["cantidad"] for i in items)
                 total_usd = sum(i["precio_usd"] * i["cantidad"] for i in items)
                 descripcion = ""
-                st.write(f"**Total:** ARS $ {total_ars:,.2f} · USD {total_usd:,.2f}")
+                st.write(f"**Total:** {pesos(total_ars)} · {dolares(total_usd)}")
             else:
                 items = []
                 descripcion = st.text_area("Descripción del problema / trabajo a realizar",
@@ -285,7 +302,7 @@ def _clientes():
                     saldo_usd = total_usd - min(pago_usd, total_usd)
                     deuda = ""
                     if saldo_ars > 0 or saldo_usd > 0:
-                        deuda = f"Queda debiendo: ARS $ {saldo_ars:,.2f} · USD {saldo_usd:,.2f}"
+                        deuda = f"Queda debiendo: {pesos(saldo_ars)} · {dolares(saldo_usd)}"
                     st.session_state["aviso_operacion"] = (
                         f"{'Venta' if tipo == 'venta' else 'Reparación'} registrada a {cliente['nombre']}.",
                         deuda)
@@ -305,7 +322,7 @@ def _clientes():
             st.info("No hay operaciones con deuda.")
         else:
             deudas = {
-                f"#{r.id} · {r.fecha} · {r.cliente} · debe ARS {r.deuda_ars:,.2f} / USD {r.deuda_usd:,.2f}": r
+                f"#{r.id} · {ver_fecha(r.fecha)} · {r.cliente} · debe {pesos(r.deuda_ars)} / {dolares(r.deuda_usd)}": r
                 for r in pendientes.itertuples()
             }
             op_sel = st.selectbox("Operación", list(deudas.keys()))
@@ -324,9 +341,9 @@ def _clientes():
                     vuelto = ""
                     if sobra_ars > 0.005 or sobra_usd > 0.005:
                         vuelto = (f"El pago superaba la deuda: se registró solo lo que debía. "
-                                  f"Sobran ARS $ {sobra_ars:,.2f} · USD {sobra_usd:,.2f} (vuelto).")
+                                  f"Sobran {pesos(sobra_ars)} · {dolares(sobra_usd)} (vuelto).")
                     st.session_state["aviso_pago"] = (
-                        f"Pago registrado a {op.cliente}: ARS $ {ap_ars:,.2f} · USD {ap_usd:,.2f}.", vuelto)
+                        f"Pago registrado a {op.cliente}: {pesos(ap_ars)} · {dolares(ap_usd)}.", vuelto)
                     st.rerun()
 
 # =====================================================================
@@ -337,7 +354,7 @@ def _estadisticas():
     vista = st.radio("Período", ["Diario", "Mensual"], horizontal=True)
 
     if vista == "Diario":
-        dia = st.date_input("Día", value=date.today())
+        dia = st.date_input("Día", value=date.today(), format="DD/MM/YYYY")
         desde, hasta = dia, dia
     else:
         hoy = date.today()
@@ -366,29 +383,27 @@ def _estadisticas():
     m4.metric("Clientes deudores (período)", clientes_con_deuda)
 
     m5, m6 = st.columns(2)
-    m5.metric("Facturado ARS", f"$ {ops['monto_ars'].sum():,.2f}" if not ops.empty else "$ 0")
-    m6.metric("Facturado USD", f"US$ {ops['monto_usd'].sum():,.2f}" if not ops.empty else "US$ 0")
+    m5.metric("Facturado ARS", pesos(ops['monto_ars'].sum() if not ops.empty else 0))
+    m6.metric("Facturado USD", dolares(ops['monto_usd'].sum() if not ops.empty else 0))
 
     st.subheader("Clientes deudores (total, todas las fechas)")
     if deudores.empty:
         st.success("No hay clientes con deuda pendiente. 🎉")
     else:
-        st.dataframe(deudores.rename(columns={
+        _mostrar_tabla(deudores, {
             "cliente": "Cliente", "telefono_wp": "WhatsApp",
             "operaciones_pendientes": "Operaciones pendientes",
-            "deuda_ars": "Debe ARS", "deuda_usd": "Debe USD"}),
-            width="stretch", hide_index=True)
+            "deuda_ars": "Debe ARS", "deuda_usd": "Debe USD"})
 
     st.subheader("Detalle de operaciones del período")
     if ops.empty:
         st.info("No hubo operaciones en este período.")
     else:
-        st.dataframe(ops.rename(columns={
+        _mostrar_tabla(ops, {
             "id": "N°", "tipo": "Tipo", "fecha": "Fecha", "cliente": "Cliente",
             "descripcion": "Descripción", "monto_ars": "Monto ARS", "monto_usd": "Monto USD",
             "pagado_ars": "Pagado ARS", "pagado_usd": "Pagado USD",
-            "deuda_ars": "Debe ARS", "deuda_usd": "Debe USD", "telefono_wp": "WhatsApp"}),
-            width="stretch", hide_index=True)
+            "deuda_ars": "Debe ARS", "deuda_usd": "Debe USD", "telefono_wp": "WhatsApp"})
 
 # =====================================================================
 # 4. PRESUPUESTOS
