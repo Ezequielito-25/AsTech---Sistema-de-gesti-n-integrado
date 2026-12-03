@@ -1,286 +1,322 @@
-"""Estilo visual de AsTech: verde pastel suave, barra lateral verde oscura y tarjetas claras.
-Todos los textos que van sobre fondo claro llevan color oscuro explícito, así nunca quedan blancos sobre blanco."""
+"""Estilo visual: moderno, claro y limpio, inspirado en iPhone (iOS).
+
+- Fondo gris muy claro con brillos de color suaves.
+- Tarjetas blancas tipo vidrio esmerilado, con sombras suaves y bordes redondeados.
+- Botones "flotantes": forma de píldora, sombra que crece al pasar el mouse y efecto de presión al tocar.
+- Menús como control segmentado de iPhone. Sin barra lateral.
+- El color de acento (--acento) cambia según el sistema: azul AsTech, violeta Finanzas, verde Amway.
+"""
 import streamlit as st
 
 CSS = """
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
 :root {
-    --acento: #8FD3AE;
-    --acento-2: #B5E5CB;
-    --acento-texto: #2F7D5B;
-    --tinta: #1F3B2D;
-    --tinta-suave: #5E7A6C;
-    --fondo: #F3F8F5;
-    --tarjeta: #FFFFFF;
-    --borde: #DDEBE3;
+    --acento: #007AFF;
+    --acento-2: #4DA3FF;
+    --acento-sombra: rgba(0, 122, 255, .35);
+    --tinta: #1C1C1E;
+    --tinta-2: #3A3A3C;
+    --gris: #8E8E93;
+    --fondo: #F2F2F7;
+    --linea: rgba(60, 60, 67, .12);
+    --vidrio: rgba(255, 255, 255, .72);
+    --sombra-1: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 18px rgba(0, 0, 0, .06);
+    --sombra-2: 0 4px 10px rgba(0, 0, 0, .06), 0 16px 36px rgba(0, 0, 0, .12);
+    --suave: cubic-bezier(.2, .8, .2, 1);
 }
 
-html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"] {
-    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-}
+html, body, [data-testid="stApp"] { -webkit-font-smoothing: antialiased; }
 
 [data-testid="stApp"] {
     background:
-        radial-gradient(1100px 520px at 100% -10%, #E2F4EA 0%, transparent 60%),
-        radial-gradient(900px 480px at -10% 110%, #F1F8E9 0%, transparent 55%),
+        radial-gradient(900px 520px at 8% -12%, rgba(90, 200, 250, .20), transparent 60%),
+        radial-gradient(820px 520px at 105% 0%, rgba(175, 82, 222, .13), transparent 58%),
+        radial-gradient(1000px 640px at 50% 125%, rgba(52, 199, 89, .10), transparent 60%),
         var(--fondo);
+    background-attachment: fixed;
     color: var(--tinta);
 }
 
+/* Sin barra lateral ni barra de herramientas de Streamlit */
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"],
+header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] {
+    display: none !important;
+}
+
 .block-container {
-    padding-top: 2.2rem;
-    max-width: 1200px;
-}
-
-/* ---------- Textos sobre fondo claro: siempre oscuros ---------- */
-[data-testid="stMarkdownContainer"] p,
-[data-testid="stMarkdownContainer"] li,
-[data-testid="stMarkdownContainer"] strong,
-[data-testid="stWidgetLabel"] p,
-[data-testid="stRadio"] label p,
-[data-testid="stCheckbox"] label p,
-[data-testid="stExpander"] summary p,
-[data-testid="stAlert"] p,
-[data-testid="stMetricLabel"] p,
-[data-testid="stMetricValue"],
-[data-testid="stTab"] {
-    color: var(--tinta) !important;
-}
-[data-testid="stCaptionContainer"] p {
-    color: var(--tinta-suave) !important;
-}
-
-/* Menús desplegables y listas de opciones */
-[data-baseweb="popover"] [data-baseweb="menu"],
-[data-baseweb="popover"] ul,
-[role="listbox"] {
-    background: var(--tarjeta) !important;
-}
-[data-baseweb="popover"] li,
-[data-baseweb="popover"] [role="option"],
-[role="listbox"] li {
-    background: var(--tarjeta) !important;
-    color: var(--tinta) !important;
-}
-[data-baseweb="popover"] li:hover,
-[role="listbox"] li:hover {
-    background: #EEF8F2 !important;
-}
-
-/* Área para subir archivos */
-[data-testid="stFileUploader"] section {
-    background: #F7FBF9 !important;
-    border: 1.5px dashed var(--borde) !important;
-    border-radius: 14px !important;
-}
-[data-testid="stFileUploader"] section *,
-[data-testid="stFileUploader"] small {
-    color: var(--tinta) !important;
-}
-
-/* ---------- Barra lateral verde oscura ---------- */
-[data-testid="stSidebar"],
-[data-testid="stSidebarContent"],
-[data-testid="stSidebarUserContent"] {
-    background: linear-gradient(180deg, #1C3A2E 0%, #2B5443 100%) !important;
-    border-right: none;
-}
-/* Textos de la barra lateral: estos selectores tienen más peso que las reglas generales,
-   si no el texto oscuro de las pestañas y los radios se pinta encima del verde */
-[data-testid="stSidebar"] [data-testid="stRadio"] label p,
-[data-testid="stSidebar"] [data-testid="stRadio"] label div,
-[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p,
-[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
-    color: #E8F5EE !important;
-}
-[data-testid="stSidebar"] p,
-[data-testid="stSidebar"] label,
-[data-testid="stSidebar"] span,
-[data-testid="stSidebar"] small,
-[data-testid="stSidebar"] h1,
-[data-testid="stSidebar"] h2,
-[data-testid="stSidebar"] h3 {
-    color: #E8F5EE !important;
-}
-[data-testid="stSidebar"] h1 {
-    font-weight: 800;
-    letter-spacing: -0.02em;
-}
-[data-testid="stSidebar"] [role="radiogroup"] label {
-    padding: 8px 12px;
-    border-radius: 10px;
-    transition: background 0.2s ease;
-}
-[data-testid="stSidebar"] [role="radiogroup"] label:hover {
-    background: rgba(255, 255, 255, 0.08);
-}
-[data-testid="stSidebar"] button {
-    background: rgba(255, 255, 255, 0.08) !important;
-    border: 1px solid rgba(255, 255, 255, 0.18) !important;
-    border-radius: 10px !important;
-    color: #E8F5EE !important;
-}
-[data-testid="stSidebar"] hr {
-    border-color: rgba(255, 255, 255, 0.12);
+    max-width: 1120px;
+    padding-top: 1.4rem !important;
+    padding-bottom: 5rem !important;
 }
 
 /* ---------- Títulos ---------- */
 h1 {
-    font-weight: 800 !important;
-    letter-spacing: -0.02em;
-    background: linear-gradient(90deg, #2F7D5B, #5DB386);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent !important;
+    font-weight: 700 !important;
+    letter-spacing: -.028em;
+    color: var(--tinta) !important;
+    font-size: 2.05rem !important;
 }
 h2, h3 {
-    color: #2A5D47 !important;
-    font-weight: 700 !important;
-    letter-spacing: -0.01em;
+    font-weight: 650 !important;
+    letter-spacing: -.018em;
+    color: var(--tinta) !important;
 }
+[data-testid="stCaptionContainer"] p { color: var(--gris) !important; }
 
-/* ---------- Tarjetas de métricas ---------- */
-[data-testid="stMetric"] {
-    background: var(--tarjeta);
-    border: 1px solid var(--borde);
-    border-left: 4px solid var(--acento);
-    border-radius: 16px;
-    padding: 14px 18px;
-    box-shadow: 0 4px 14px rgba(31, 59, 45, 0.06);
+/* ---------- Botones flotantes ---------- */
+button[kind="secondary"], button[kind="secondaryFormSubmit"], [data-testid="stDownloadButton"] button {
+    background: var(--vidrio) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, .75) !important;
+    border-radius: 999px !important;
+    padding: .5rem 1.25rem !important;
+    color: var(--tinta) !important;
+    font-weight: 600 !important;
+    box-shadow: var(--sombra-1), inset 0 1px 0 rgba(255, 255, 255, .9);
+    transition: transform .2s var(--suave), box-shadow .2s var(--suave), background .2s;
 }
-[data-testid="stMetricValue"] {
-    font-weight: 800;
+button[kind="secondary"] p, button[kind="secondaryFormSubmit"] p, [data-testid="stDownloadButton"] button p {
+    color: var(--tinta) !important;
+    font-weight: 600 !important;
 }
-
-/* ---------- Botones ---------- */
 button[kind^="primary"] {
-    background: linear-gradient(135deg, var(--acento), var(--acento-2)) !important;
+    background: linear-gradient(180deg, var(--acento-2), var(--acento)) !important;
     border: none !important;
-    border-radius: 12px !important;
-    color: var(--tinta) !important;
-    font-weight: 700;
-    box-shadow: 0 6px 16px rgba(143, 211, 174, 0.45);
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    border-radius: 999px !important;
+    padding: .55rem 1.4rem !important;
+    color: #fff !important;
+    font-weight: 600 !important;
+    box-shadow: 0 8px 20px var(--acento-sombra), inset 0 1px 0 rgba(255, 255, 255, .28);
+    transition: transform .2s var(--suave), box-shadow .2s var(--suave), filter .2s;
 }
-button[kind^="primary"] p {
-    color: var(--tinta) !important;
+button[kind^="primary"] p { color: #fff !important; font-weight: 600 !important; }
+
+button[kind^="primary"]:hover, button[kind="secondary"]:hover, button[kind="secondaryFormSubmit"]:hover,
+[data-testid="stDownloadButton"] button:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--sombra-2);
 }
-button[kind^="primary"]:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 10px 20px rgba(143, 211, 174, 0.6);
+button[kind^="primary"]:hover { box-shadow: 0 14px 28px var(--acento-sombra); filter: brightness(1.04); }
+button[kind^="primary"]:active, button[kind="secondary"]:active, button[kind="secondaryFormSubmit"]:active,
+[data-testid="stDownloadButton"] button:active {
+    transform: scale(.96);
+    transition-duration: .08s;
 }
-button[kind="secondary"], button[kind="secondaryFormSubmit"] {
-    background: var(--tarjeta) !important;
-    border: 1px solid var(--borde) !important;
-    border-radius: 12px !important;
-    color: var(--tinta) !important;
-    font-weight: 600;
-}
-button[kind="secondary"] p, button[kind="secondaryFormSubmit"] p {
-    color: var(--tinta) !important;
+button:disabled, button[disabled] {
+    opacity: .45;
+    transform: none !important;
+    box-shadow: none !important;
 }
 
-/* ---------- Campos de texto y listas ---------- */
-[data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div {
-    border-radius: 12px !important;
-    border-color: var(--borde) !important;
-    background: var(--tarjeta) !important;
+/* ---------- Menú de secciones: control segmentado de iPhone ---------- */
+[class*="st-key-menu_"] { align-items: center; }
+[class*="st-key-menu_"] [data-testid="stButtonGroup"] { display: flex; justify-content: center; }
+[class*="st-key-menu_"] [role="radiogroup"],
+[data-testid="stTabs"] [role="tablist"] {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px;
+    padding: 3px;
+    width: fit-content;
+    max-width: 100%;
+    background: rgba(118, 118, 128, .12);
+    border: none !important;
+    border-radius: 14px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .04);
 }
-[data-baseweb="input"] input, [data-baseweb="textarea"] textarea {
-    color: var(--tinta) !important;
+button[data-variant="segmented_control"], [data-testid="stTab"] {
+    border: none !important;
+    border-radius: 11px !important;
     background: transparent !important;
+    padding: .42rem 1.1rem !important;
+    min-height: 0 !important;
+    box-shadow: none !important;
+    transition: background .2s var(--suave), box-shadow .2s var(--suave);
 }
-[data-baseweb="input"]:focus-within,
-[data-baseweb="textarea"]:focus-within,
+button[data-variant="segmented_control"] p, [data-testid="stTab"] p {
+    color: var(--tinta-2) !important;
+    font-weight: 500 !important;
+}
+button[data-variant="segmented_control"]:hover, [data-testid="stTab"]:hover {
+    background: rgba(255, 255, 255, .55) !important;
+}
+button[data-variant="segmented_control"][data-selected="true"], [data-testid="stTab"][data-selected="true"] {
+    background: #fff !important;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 1px 1px rgba(0, 0, 0, .04) !important;
+}
+button[data-variant="segmented_control"][data-selected="true"] p { color: var(--acento) !important; font-weight: 650 !important; }
+[data-testid="stTab"][data-selected="true"] p { color: var(--tinta) !important; font-weight: 650 !important; }
+/* rayita de la pestaña elegida (se reemplaza por la tarjeta blanca) */
+[data-testid="stTab"] > div:not([data-testid]) { display: none !important; }
+[data-testid="stTabs"] [role="tablist"]::after, [data-testid="stTabs"] [role="tablist"]::before { display: none !important; }
+
+/* ---------- Tarjetas: formularios, desplegables, métricas ---------- */
+[data-testid="stForm"], [data-testid="stExpander"] details, [data-testid="stMetric"] {
+    background: rgba(255, 255, 255, .82);
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    backdrop-filter: blur(18px) saturate(170%);
+    border: 1px solid rgba(255, 255, 255, .8) !important;
+    border-radius: 22px !important;
+    box-shadow: var(--sombra-1);
+}
+[data-testid="stForm"] { padding: 1.2rem 1.35rem !important; }
+[data-testid="stExpander"] details { overflow: hidden; }
+[data-testid="stExpander"] summary { padding: .85rem 1.1rem !important; }
+[data-testid="stExpander"] summary p { font-weight: 600 !important; color: var(--tinta) !important; }
+[data-testid="stExpander"] summary:hover p { color: var(--acento) !important; }
+
+[data-testid="stMetric"] { padding: 1rem 1.2rem !important; }
+[data-testid="stMetricLabel"] p {
+    color: var(--gris) !important;
+    font-size: .78rem !important;
+    font-weight: 600 !important;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+[data-testid="stMetricValue"] { font-weight: 700 !important; letter-spacing: -.02em; color: var(--tinta) !important; }
+
+/* ---------- Campos ---------- */
+[data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div {
+    background: #fff !important;
+    border-radius: 12px !important;
+    border-color: var(--linea) !important;
+    transition: box-shadow .2s, border-color .2s;
+}
+[data-baseweb="input"]:focus-within, [data-baseweb="textarea"]:focus-within,
 [data-baseweb="select"] > div:focus-within {
     border-color: var(--acento) !important;
-    box-shadow: 0 0 0 3px rgba(143, 211, 174, 0.35) !important;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--acento) 18%, transparent) !important;
 }
+[data-testid="stWidgetLabel"] p { color: var(--tinta-2) !important; font-weight: 500; }
 
-/* ---------- Pestañas ---------- */
-[data-baseweb="tab-list"] {
-    gap: 6px;
-}
-button[data-baseweb="tab"] {
-    border-radius: 10px !important;
-    font-weight: 600;
-}
-button[data-baseweb="tab"] p {
-    color: var(--tinta-suave) !important;
-}
-button[data-baseweb="tab"][aria-selected="true"] {
-    background: #E6F4EC;
-}
-button[data-baseweb="tab"][aria-selected="true"] p {
-    color: var(--acento-texto) !important;
-}
-[data-baseweb="tab-highlight"] {
-    background: var(--acento) !important;
-}
-[data-baseweb="tab-border"] {
-    display: none;
-}
-
-/* ---------- Formularios, desplegables, tablas y avisos ---------- */
-[data-testid="stForm"] {
-    background: var(--tarjeta);
-    border: 1px solid var(--borde);
-    border-radius: 16px;
-    padding: 18px 20px;
-    box-shadow: 0 4px 14px rgba(31, 59, 45, 0.05);
-}
-[data-testid="stExpander"] {
-    background: var(--tarjeta);
-    border: 1px solid var(--borde) !important;
+[data-baseweb="popover"] [data-baseweb="menu"], [data-baseweb="popover"] ul, [role="listbox"] {
+    background: rgba(255, 255, 255, .96) !important;
     border-radius: 14px !important;
-    box-shadow: 0 2px 10px rgba(31, 59, 45, 0.05);
-    overflow: hidden;
-}
-[data-testid="stExpander"] summary p {
-    font-weight: 600;
-}
-[data-testid="stDataFrame"], [data-testid="stTable"] {
-    border-radius: 14px;
-    overflow: hidden;
-    box-shadow: 0 2px 10px rgba(31, 59, 45, 0.05);
-}
-[data-testid="stAlert"] {
-    border-radius: 14px;
-}
-hr {
-    border-color: var(--borde) !important;
+    box-shadow: var(--sombra-2) !important;
 }
 
-/* ---------- Tarjetas del panel de entrada ---------- */
-[class*="st-key-tarjeta_"] {
-    background: var(--tarjeta);
-    border: 1px solid var(--borde) !important;
-    border-radius: 20px !important;
-    padding: 10px 6px;
-    box-shadow: 0 6px 20px rgba(31, 59, 45, 0.07);
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
-    height: 100%;
+[data-testid="stFileUploader"] section {
+    background: rgba(255, 255, 255, .7) !important;
+    border: 1.5px dashed rgba(60, 60, 67, .22) !important;
+    border-radius: 18px !important;
 }
-[class*="st-key-tarjeta_"]:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 12px 28px rgba(31, 59, 45, 0.12);
+
+/* ---------- Tablas, avisos y barras ---------- */
+[data-testid="stDataFrame"], [data-testid="stTable"] {
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: var(--sombra-1);
+    background: #fff;
 }
-.tarjeta-icono {
-    font-size: 2.6rem;
-    line-height: 1;
+[data-testid="stAlert"] > div { border-radius: 16px !important; border: none !important; }
+hr { border-color: var(--linea) !important; }
+
+/* ---------- Pantalla de inicio ---------- */
+.inicio { text-align: center; padding: 7vh 0 2.2rem; }
+.inicio-fecha {
+    color: var(--gris);
+    font-size: .82rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+}
+.inicio-saludo {
+    font-size: 2.9rem;
+    font-weight: 800;
+    letter-spacing: -.035em;
+    color: var(--tinta);
+    line-height: 1.15;
+    margin-top: .3rem;
+}
+.inicio-sub { color: var(--gris); font-size: 1.05rem; margin-top: .4rem; }
+
+.st-key-inicio_apps { max-width: 620px; margin: 0 auto; }
+[data-testid="stVerticalBlock"]:has(> [class*="st-key-app_"]) { align-items: center; }
+[class*="st-key-app_"] button {
+    position: relative;
+    width: 150px;
+    min-height: 0 !important;
+    padding: 146px 0 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    transition: transform .25s var(--suave) !important;
+}
+[class*="st-key-app_"] button::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 124px;
+    height: 124px;
+    margin-left: -62px;
+    border-radius: 28px;
+    background-size: cover;
+    transition: box-shadow .25s var(--suave);
+}
+[class*="st-key-app_"] button p {
+    font-size: 1.08rem !important;
+    font-weight: 650 !important;
+    color: var(--tinta) !important;
+    letter-spacing: -.01em;
+}
+[class*="st-key-app_"] button:hover { transform: translateY(-7px) scale(1.03); box-shadow: none !important; }
+[class*="st-key-app_"] button:active { transform: scale(.94); }
+.app-sub { text-align: center; color: var(--gris); font-size: .84rem; margin-top: -.35rem; }
+.st-key-inicio_salir { align-items: center; margin-top: 3.5rem; }
+.st-key-inicio_salir button { padding: .35rem 1rem !important; }
+.st-key-inicio_salir button p { color: var(--gris) !important; font-weight: 500 !important; font-size: .9rem; }
+
+/* ---------- Barra superior flotante (dentro de cada sistema) ---------- */
+.st-key-barra {
+    position: sticky;
+    top: .6rem;
+    z-index: 100;
+    background: rgba(255, 255, 255, .7);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, .8);
+    border-radius: 24px;
+    padding: .45rem .7rem;
+    box-shadow: var(--sombra-1);
+    margin-bottom: .9rem;
+}
+[data-testid="stVerticalBlock"]:has(> .st-key-nav_salir) { align-items: flex-end; }
+.st-key-barra [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.st-key-barra [data-testid="stElementContainer"]:has(.marca) { margin-bottom: 0 !important; }
+.st-key-nav_inicio button, .st-key-nav_salir button { padding: .38rem 1rem !important; }
+.marca { display: flex; align-items: center; justify-content: center; gap: .6rem; height: 40px; }
+.marca svg { border-radius: 9px; box-shadow: 0 4px 10px var(--acento-sombra); }
+.marca span { font-size: 1.15rem; font-weight: 700; letter-spacing: -.02em; color: var(--tinta); }
+[class*="st-key-menu_"] { margin-bottom: .4rem; }
+
+/* ---------- Ingreso ---------- */
+.login-cabecera { text-align: center; padding: 9vh 0 1.4rem; }
+.login-icono svg { border-radius: 18px; box-shadow: 0 12px 26px rgba(0, 0, 0, .22); }
+.login-titulo { font-size: 2rem; font-weight: 800; letter-spacing: -.03em; color: var(--tinta); margin-top: .9rem; }
+.login-sub { color: var(--gris); margin-top: .2rem; }
+
+/* ---------- Celular: íconos de inicio en fila y más chicos ---------- */
+@media (max-width: 640px) {
+    .st-key-inicio_apps [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .4rem !important; }
+    .st-key-inicio_apps [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 0 !important; width: auto !important; }
+    [class*="st-key-app_"] button { width: 96px; padding-top: 96px !important; }
+    [class*="st-key-app_"] button::before { width: 80px; height: 80px; margin-left: -40px; border-radius: 18px; }
+    [class*="st-key-app_"] button p { font-size: .92rem !important; }
+    .app-sub { display: none; }
+    .inicio-saludo { font-size: 2.2rem; }
+    .marca span { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        transition: none !important;
-        animation: none !important;
-    }
+    *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 """
 
 
 def aplicar():
-    """Aplica el estilo a la página actual. Llamarla después de exigir_login()."""
+    """Aplica el estilo a la página actual (también a la pantalla de ingreso)."""
     st.markdown(f"<style>{CSS}</style>", unsafe_allow_html=True)

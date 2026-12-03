@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from amway import datos as adb
+from comun import ui
 from comun.db import normalizar
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
@@ -19,7 +20,7 @@ def _config_tabla(df):
         "telefono": st.column_config.TextColumn("Teléfono / contacto"),
         "direccion": st.column_config.TextColumn("Dirección"),
         "fecha": st.column_config.DateColumn("Fecha de compra", format="DD/MM/YYYY"),
-        "valor": st.column_config.NumberColumn("Valor de compra", min_value=0, step=100, format="$%.0f"),
+        "valor": st.column_config.NumberColumn("Valor de compra", min_value=0, step=100, format="localized"),
         "puntos": st.column_config.NumberColumn("Puntos", min_value=0, step=1),
     }
     usados = [v for v in df["descripcion"].dropna().unique().tolist() if str(v).strip()]
@@ -169,7 +170,7 @@ def _catalogo():
             "Ya cargado": "Sí" if normalizar(it["nombre"]) in ya else "No",
         } for it in CATALOGO_WEB])
         st.dataframe(vista, hide_index=True, width="stretch",
-                     column_config={"Precio cliente (ARS)": st.column_config.NumberColumn(format="$ %.2f")})
+                     column_config={"Precio cliente (ARS)": st.column_config.NumberColumn(format="localized")})
         st.caption("El sitio muestra un solo precio. El de empresario queda vacío: completalo editando "
                    "cada producto. Los precios pueden cambiar en el sitio.")
         pendientes = int((vista["Ya cargado"] == "No").sum())
@@ -392,8 +393,8 @@ def _resumen():
         "mes": "Mes", "ventas_clientes": "Ventas clientes", "puntos_clientes": "Puntos clientes",
         "ventas_asociados": "Ventas asociados", "puntos_asociados": "Puntos asociados"})
     st.dataframe(df, hide_index=True, width="stretch", column_config={
-        "Ventas clientes": st.column_config.NumberColumn(format="$%.0f"),
-        "Ventas asociados": st.column_config.NumberColumn(format="$%.0f"),
+        "Ventas clientes": st.column_config.NumberColumn(format="localized"),
+        "Ventas asociados": st.column_config.NumberColumn(format="localized"),
     })
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Ventas clientes del año", f"$ {df['Ventas clientes'].sum():,.0f}")
@@ -408,9 +409,9 @@ def _resumen():
 def render():
     """Punto de entrada del sistema Amway (se llama desde el panel principal)."""
     adb.crear_tablas()
-    seccion = st.sidebar.radio("Menú", ["📅 Ventas del mes", "🔎 Buscar y editar personas", "🤝 Asociados",
-                                        "🧴 Catálogo", "📊 Resumen anual"], key="amway_seccion")
-    st.title(f"🌿 Amway · {seccion.split(' ', 1)[1]}")
+    seccion = ui.menu(["📅 Ventas del mes", "🔎 Buscar y editar personas", "🤝 Asociados",
+                       "🧴 Catálogo", "📊 Resumen anual"], key="amway_seccion")
+    st.title(seccion.split(" ", 1)[1])
     if seccion == "📅 Ventas del mes":
         _ventas_del_mes()
     elif seccion == "🔎 Buscar y editar personas":

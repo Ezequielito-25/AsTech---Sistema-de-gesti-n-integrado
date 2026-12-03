@@ -28,7 +28,7 @@ def _col_dia(label):
 
 
 def _col_monto(label="Monto ($)"):
-    return st.column_config.NumberColumn(label, min_value=0, step=100, format="$%.0f")
+    return st.column_config.NumberColumn(label, min_value=0, step=100, format="localized")
 
 
 def _barra(gastado, presupuesto, etiqueta, es_meta=False):
@@ -283,7 +283,7 @@ def _pantalla_anio(anio):
 def render():
     """Punto de entrada del sistema Finanzas personales (se llama desde el panel principal)."""
     pdb.crear_tablas()
-    st.title("💰 Finanzas personales")
+    st.title("Finanzas personales")
     hoy = date.today()
     c1, c2 = st.columns([1, 2])
     anio = int(c1.number_input("Año", min_value=2020, max_value=2100, value=hoy.year, step=1,

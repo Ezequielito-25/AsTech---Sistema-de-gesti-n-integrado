@@ -10,6 +10,7 @@ import streamlit as st
 from astech import datos as db
 from astech.importar import render_importador
 from astech.pdf_presupuesto import generar_presupuesto
+from comun import ui
 
 
 def limpiar_wp(numero):
@@ -38,7 +39,7 @@ def _etiquetas_productos(productos):
 # 1. PRODUCTOS
 # =====================================================================
 def _productos():
-    st.title("📦 Cargar productos")
+    st.title("Productos")
     render_importador()
 
     with st.form("form_producto", clear_on_submit=True):
@@ -128,7 +129,7 @@ def _productos():
 # 2. CLIENTES Y OPERACIONES
 # =====================================================================
 def _clientes():
-    st.title("👤 Clientes y operaciones")
+    st.title("Clientes y operaciones")
     tab_buscar, tab_nuevo, tab_op, tab_pago = st.tabs(
         ["Buscar y editar", "Cliente nuevo", "Registrar compra o reparación", "Registrar pago"]
     )
@@ -332,7 +333,7 @@ def _clientes():
 # 3. ESTADÍSTICAS
 # =====================================================================
 def _estadisticas():
-    st.title("📊 Estadísticas")
+    st.title("Estadísticas")
     vista = st.radio("Período", ["Diario", "Mensual"], horizontal=True)
 
     if vista == "Diario":
@@ -393,7 +394,7 @@ def _estadisticas():
 # 4. PRESUPUESTOS
 # =====================================================================
 def _presupuestos():
-    st.title("🧾 Presupuesto en PDF")
+    st.title("Presupuesto en PDF")
     st.caption("Armá el presupuesto, descargalo y mandalo por WhatsApp.")
 
     clientes = db.listar_clientes()
@@ -462,5 +463,5 @@ SECCIONES = {
 def render():
     """Punto de entrada del sistema AsTech (se llama desde el panel principal)."""
     db.crear_tablas()
-    seccion = st.sidebar.radio("Menú", list(SECCIONES), key="astech_seccion")
+    seccion = ui.menu(list(SECCIONES), key="astech_seccion")
     SECCIONES[seccion]()

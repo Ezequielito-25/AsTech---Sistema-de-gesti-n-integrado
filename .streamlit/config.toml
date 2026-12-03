@@ -1,7 +1,17 @@
 [theme]
+# Estilo claro tipo iPhone: fondo gris muy suave, tarjetas blancas, botones redondeados
 base = "light"
-primaryColor = "#8FD3AE"
-backgroundColor = "#F3F8F5"
+primaryColor = "#007AFF"
+backgroundColor = "#F2F2F7"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#1F3B2D"
-font = "sans serif"
+textColor = "#1C1C1E"
+borderColor = "#E5E5EA"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap, sans-serif"
+baseRadius = "0.85rem"
+buttonRadius = "full"
+showWidgetBorder = true
+chartCategoricalColors = ["#007AFF", "#34C759", "#AF52DE", "#FF9500", "#FF2D55", "#5AC8FA"]
+
+[client]
+toolbarMode = "minimal"
+showSidebarNavigation = false
