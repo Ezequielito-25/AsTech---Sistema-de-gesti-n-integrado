@@ -222,13 +222,39 @@ hr { border-color: var(--linea) !important; }
     letter-spacing: .08em;
 }
 .inicio-saludo {
-    font-size: 2.9rem;
-    font-weight: 800;
-    letter-spacing: -.035em;
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -.025em;
     color: var(--tinta);
-    line-height: 1.15;
-    margin-top: .3rem;
+    line-height: 1.2;
+    margin-top: .35rem;
 }
+
+/* ---------- Reloj digital ---------- */
+[data-reloj] { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reloj-grande {
+    font-size: 5.4rem;
+    font-weight: 700;
+    letter-spacing: -.045em;
+    line-height: 1;
+    margin-top: .25rem;
+    color: var(--tinta);
+    background: linear-gradient(180deg, #1C1C1E 30%, #4A4A52);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.reloj-barra {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: .65rem;
+    padding-right: .2rem;
+}
+.reloj-saludo { color: var(--gris); font-size: .93rem; font-weight: 500; white-space: nowrap; }
+.reloj-chico { font-size: 1.3rem; font-weight: 700; letter-spacing: -.02em; color: var(--tinta); }
+.reloj-chico .reloj-s { color: var(--gris); font-size: .72em; font-weight: 600; margin-left: 1px; }
+[data-testid="stHtml"] { width: 100%; }
 .inicio-sub { color: var(--gris); font-size: 1.05rem; margin-top: .4rem; }
 
 .st-key-inicio_apps { max-width: 620px; margin: 0 auto; }
@@ -288,15 +314,16 @@ hr { border-color: var(--linea) !important; }
 .st-key-barra [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 .st-key-barra [data-testid="stElementContainer"]:has(.marca) { margin-bottom: 0 !important; }
 .st-key-nav_inicio button, .st-key-nav_salir button { padding: .38rem 1rem !important; }
-.marca { display: flex; align-items: center; justify-content: center; gap: .6rem; height: 40px; }
+.marca { display: flex; align-items: center; justify-content: flex-start; gap: .6rem; height: 40px; }
 .marca svg { border-radius: 9px; box-shadow: 0 4px 10px var(--acento-sombra); }
 .marca span { font-size: 1.15rem; font-weight: 700; letter-spacing: -.02em; color: var(--tinta); }
 [class*="st-key-menu_"] { margin-bottom: .4rem; }
 
 /* ---------- Ingreso ---------- */
-.login-cabecera { text-align: center; padding: 9vh 0 1.4rem; }
-.login-icono svg { border-radius: 18px; box-shadow: 0 12px 26px rgba(0, 0, 0, .22); }
-.login-titulo { font-size: 2rem; font-weight: 800; letter-spacing: -.03em; color: var(--tinta); margin-top: .9rem; }
+.login-icono { text-align: center; padding-top: 6vh; padding-bottom: .5rem; }
+.login-cabecera { text-align: center; padding: 0 0 1.4rem; }
+.login-icono svg { border-radius: 11px; box-shadow: 0 8px 18px rgba(0, 0, 0, .2); }
+.login-titulo { font-size: 1.75rem; font-weight: 700; letter-spacing: -.025em; color: var(--tinta); margin-top: .5rem; }
 .login-sub { color: var(--gris); margin-top: .2rem; }
 
 /* =====================================================================
@@ -310,7 +337,8 @@ hr { border-color: var(--linea) !important; }
     [class*="st-key-app_"] button { width: 176px; padding-top: 170px !important; }
     [class*="st-key-app_"] button::before { width: 144px; height: 144px; margin-left: -72px; border-radius: 32px; }
     [class*="st-key-app_"] button p { font-size: 1.2rem !important; }
-    .inicio-saludo { font-size: 3.4rem; }
+    .reloj-grande { font-size: 6.6rem; }
+    .inicio-saludo { font-size: 2rem; }
 }
 @media (min-width: 1900px) { html { font-size: 17px; } }
 @media (min-width: 2400px) {
@@ -320,14 +348,17 @@ hr { border-color: var(--linea) !important; }
 
 /* ---------- Notebooks (pantallas bajas): menos espacio vacío arriba ---------- */
 @media (max-height: 820px) and (min-width: 641px) {
-    .inicio { padding-top: 3vh; padding-bottom: 1.6rem; }
-    .login-cabecera { padding-top: 4vh; }
+    .inicio { padding-top: 2.5vh; padding-bottom: 1.4rem; }
+    .reloj-grande { font-size: 4.4rem; }
+    .inicio-saludo { font-size: 1.5rem; }
+    .login-icono { padding-top: 3vh; }
     .st-key-inicio_salir { margin-top: 2rem; }
 }
 
 /* ---------- Tablets y notebooks chicas: métricas de a dos por fila ---------- */
 @media (max-width: 1024px) {
     .block-container { padding-left: 1.4rem !important; padding-right: 1.4rem !important; }
+    .reloj-chico .reloj-s { display: none; }
     [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) {
         flex-wrap: wrap !important;
         gap: .75rem !important;
@@ -353,14 +384,19 @@ hr { border-color: var(--linea) !important; }
     [class*="st-key-app_"] button::before { width: 80px; height: 80px; margin-left: -40px; border-radius: 18px; }
     [class*="st-key-app_"] button p { font-size: .92rem !important; }
     .app-sub { display: none; }
-    .inicio { padding-top: 5vh; }
-    .inicio-saludo { font-size: 2.2rem; }
+    .inicio { padding-top: 4vh; }
+    .reloj-grande { font-size: 4.6rem; }
+    .inicio-saludo { font-size: 1.4rem; }
+    .login-titulo { font-size: 1.45rem; }
 
     /* Barra superior en una sola línea: Inicio · logo · Salir */
     .st-key-barra { top: .4rem; border-radius: 20px; padding: .35rem .5rem; }
     .st-key-barra [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .4rem !important; }
     .st-key-barra [data-testid="stColumn"] { min-width: 0 !important; width: auto !important; flex: 1 1 auto !important; }
     .marca span { display: none; }
+    .marca { justify-content: center; }
+    .reloj-saludo, .reloj-chico .reloj-s { display: none; }
+    .reloj-chico { font-size: 1.1rem; }
 
     /* Menú de secciones: se acomoda en dos renglones, así se ven siempre todas */
     [class*="st-key-menu_"] [role="radiogroup"] { flex-wrap: wrap !important; justify-content: center; }

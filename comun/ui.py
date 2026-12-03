@@ -59,14 +59,66 @@ def aplicar_color(clave):
                 f"--acento-sombra: {s['sombra']}; }}</style>", unsafe_allow_html=True)
 
 
-def saludo():
+# Nombre con el que te saluda el sistema
+NOMBRE = "Ezequiel"
+
+
+def saludo(nombre=NOMBRE):
     hora = datetime.now().hour
-    return "Buen día" if 5 <= hora < 13 else "Buenas tardes" if hora < 20 else "Buenas noches"
+    texto = "Buen día" if 5 <= hora < 13 else "Buenas tardes" if hora < 20 else "Buenas noches"
+    return f"{texto}, {nombre}" if nombre else texto
 
 
 def fecha_larga():
     hoy = datetime.now()
     return f"{DIAS[hoy.weekday()]} {hoy.day} de {MESES[hoy.month - 1]}"
+
+
+# ---------------------------------------------------------------- RELOJ DIGITAL
+# El reloj corre en el navegador (JavaScript), así avanza cada segundo sin recargar la página.
+# Siempre usa la hora de Argentina. Un solo temporizador actualiza todos los relojes, saludos y
+# fechas que haya en pantalla (marcados con data-reloj, data-saludo y data-fecha).
+_SCRIPT_RELOJ = """
+<script>
+(function () {
+  const TZ = "America/Argentina/Buenos_Aires";
+  const formato = new Intl.DateTimeFormat("es-AR", {
+    timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    weekday: "long", day: "numeric", month: "long"
+  });
+  function saludo(h) { return h >= 5 && h < 13 ? "Buen día" : h < 20 ? "Buenas tardes" : "Buenas noches"; }
+  function tick() {
+    const p = {};
+    formato.formatToParts(new Date()).forEach(x => p[x.type] = x.value);
+    const h = (+p.hour) % 24;
+    const hm = String(h).padStart(2, "0") + ":" + p.minute;
+    document.querySelectorAll("[data-reloj]").forEach(el => {
+      const a = el.querySelector(".reloj-hm"); if (a) a.textContent = hm;
+      const b = el.querySelector(".reloj-s"); if (b) b.textContent = ":" + p.second;
+    });
+    document.querySelectorAll("[data-saludo]").forEach(el => {
+      const n = el.dataset.saludo;
+      el.textContent = saludo(h) + (n ? ", " + n : "");
+    });
+    document.querySelectorAll("[data-fecha]").forEach(el => {
+      el.textContent = p.weekday + " " + p.day + " de " + p.month;
+    });
+  }
+  tick();
+  if (!window.__relojGestion) { window.__relojGestion = setInterval(tick, 1000); }
+})();
+</script>
+"""
+
+
+def _reloj(clase, segundos=True):
+    ahora = datetime.now()
+    seg = f"<span class='reloj-s'>:{ahora:%S}</span>" if segundos else ""
+    return f"<div class='{clase}' data-reloj><span class='reloj-hm'>{ahora:%H:%M}</span>{seg}</div>"
+
+
+def _html_con_reloj(html):
+    st.html(html + _SCRIPT_RELOJ, unsafe_allow_javascript=True)
 
 
 # ---------------------------------------------------------------- PANTALLA DE INICIO
@@ -81,12 +133,13 @@ def pantalla_inicio(al_elegir, al_salir):
         }}""")
     st.markdown(f"<style>{''.join(css)}</style>", unsafe_allow_html=True)
 
-    st.markdown(f"""
+    _html_con_reloj(f"""
         <div class="inicio">
-            <div class="inicio-fecha">{fecha_larga()}</div>
-            <div class="inicio-saludo">{saludo()}</div>
+            <div class="inicio-fecha" data-fecha>{fecha_larga()}</div>
+            {_reloj("reloj-grande", segundos=False)}
+            <div class="inicio-saludo" data-saludo="{NOMBRE}">{saludo()}</div>
             <div class="inicio-sub">Elegí con qué querés trabajar</div>
-        </div>""", unsafe_allow_html=True)
+        </div>""")
 
     with st.container(key="inicio_apps"):
         columnas = st.columns(len(SISTEMAS_UI), gap="medium")
@@ -101,24 +154,34 @@ def pantalla_inicio(al_elegir, al_salir):
 
 
 def encabezado_login():
-    st.markdown(f"""
+    """Como la pantalla de bloqueo del iPhone: fecha, hora grande y bienvenida."""
+    # El candado va aparte: st.html descarta los dibujos SVG, st.markdown los conserva
+    st.markdown(f"<div class='login-icono'>{icono_svg('login', 44)}</div>", unsafe_allow_html=True)
+    _html_con_reloj(f"""
         <div class="login-cabecera">
-            <div class="login-icono">{icono_svg("login", 76)}</div>
-            <div class="login-titulo">Bienvenido</div>
+            <div class="inicio-fecha" data-fecha>{fecha_larga()}</div>
+            {_reloj("reloj-grande", segundos=False)}
+            <div class="login-titulo">Bienvenido, {NOMBRE}</div>
             <div class="login-sub">Ingresá para continuar</div>
-        </div>""", unsafe_allow_html=True)
+        </div>""")
 
 
 # ---------------------------------------------------------------- DENTRO DE UN SISTEMA
 def barra_superior(clave, al_volver, al_salir):
-    """Barra flotante arriba: volver al inicio, logo y nombre del sistema, salir."""
+    """Barra flotante arriba: Inicio y el sistema a la izquierda; saludo, reloj y Salir a la derecha."""
     s = SISTEMAS_UI[clave]
     with st.container(key="barra"):
-        izq, centro, der = st.columns([1, 2, 1], vertical_alignment="center")
-        izq.button("‹  Inicio", key="nav_inicio", on_click=al_volver)
-        centro.markdown(f"<div class='marca'>{icono_svg(clave, 34)}<span>{s['nombre']}</span></div>",
-                        unsafe_allow_html=True)
-        with der:
+        c_inicio, c_marca, c_reloj, c_salir = st.columns([0.9, 2.4, 2.4, 0.8], vertical_alignment="center")
+        c_inicio.button("‹  Inicio", key="nav_inicio", on_click=al_volver)
+        c_marca.markdown(f"<div class='marca'>{icono_svg(clave, 34)}<span>{s['nombre']}</span></div>",
+                         unsafe_allow_html=True)
+        with c_reloj:
+            _html_con_reloj(f"""
+                <div class="reloj-barra">
+                    <span class="reloj-saludo" data-saludo="{NOMBRE}">{saludo()}</span>
+                    {_reloj("reloj-chico")}
+                </div>""")
+        with c_salir:
             st.button("Salir", key="nav_salir", on_click=al_salir)
 
 
