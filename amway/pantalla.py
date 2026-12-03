@@ -6,8 +6,9 @@ import pandas as pd
 import streamlit as st
 
 from amway import datos as adb
+from amway import pedidos
 from comun import ui
-from comun.formato import numero, pesos
+from comun.formato import md, numero, pesos
 from comun.formato import fecha as ver_fecha
 from comun.db import normalizar
 
@@ -66,6 +67,19 @@ def _tabla_mes(tipo, anio, mes):
         adb.reemplazar(tipo, anio, mes, editado)
         st.success("Guardado.")
         st.rerun()
+    de_pedidos = adb.listar_de_pedidos(tipo, anio, mes)
+    if de_pedidos:
+        st.markdown("**Ventas registradas desde Pedidos**")
+        st.caption("Se cargan solas al registrar un pedido. Para cambiarlas, editá o eliminá el pedido "
+                   "en la sección Pedidos.")
+        st.dataframe(pd.DataFrame([{
+            "Pedido": f"#{f['pedido_id']}", "Nombre y apellido": f["nombre"],
+            "Fecha": pd.to_datetime(f["fecha"]).date() if f["fecha"] else None,
+            "Producto": f["descripcion"], "Cant.": f["cantidad"], "Valor": f["valor"], "Puntos": f["puntos"],
+        } for f in de_pedidos]), hide_index=True, width="stretch", column_config={
+            "Fecha": st.column_config.DateColumn("Fecha", format="DD/MM/YYYY"),
+            "Valor": st.column_config.NumberColumn("Valor", format="localized"),
+            "Puntos": st.column_config.NumberColumn("Puntos", format="localized")})
     _metricas(tipo, anio, mes)
 
 
@@ -147,7 +161,7 @@ def _buscar_personas():
     catalogo = adb.nombres_productos_amway()
     for g in personas[:50]:
         titulo = (f"{g['nombre']} · {g['telefono'] or 'sin teléfono'} · "
-                  f"{pesos(g['total_valor'])} · {numero(g['total_puntos'])} pts")
+                  f"{md(pesos(g['total_valor']))} · {numero(g['total_puntos'])} pts")
         with st.expander(titulo):
             _editar_persona(g, tipo, catalogo)
 
@@ -217,8 +231,9 @@ def _catalogo():
                 st.markdown(f"**Beneficios:**\n{p['beneficios']}")
             pr_cli = p.get("precio_cliente")
             pr_emp = p.get("precio_empresario")
-            st.markdown(f"**Precio cliente:** {pesos(pr_cli) if pr_cli else 'sin precio'}  ·  "
-                        f"**Precio empresario:** {pesos(pr_emp) if pr_emp else 'sin cargar'}")
+            st.markdown(md(f"**Precio cliente:** {pesos(pr_cli) if pr_cli else 'sin precio'}  ·  "
+                        f"**Precio empresario:** {pesos(pr_emp) if pr_emp else 'sin cargar'}  ·  "
+                        f"**Puntos:** {numero(p['puntos']) if p.get('puntos') else 'sin cargar'}"))
             with st.form(f"form_cat_{pid}"):
                 n = st.text_input("Nombre", value=p["nombre"], key=f"cn_{pid}")
                 d = st.text_area("Descripción", value=p["descripcion"] or "", key=f"cdsc_{pid}")
@@ -411,16 +426,28 @@ def _resumen():
 def render():
     """Punto de entrada del sistema Amway (se llama desde el panel principal)."""
     adb.crear_tablas()
-    seccion = ui.menu(["📅 Ventas del mes", "🔎 Buscar y editar personas", "🤝 Asociados",
+    seccion = ui.menu(["🧾 Pedidos", "📦 Stock", "📅 Ventas del mes", "👥 Clientes", "🤝 Asociados",
                        "🧴 Catálogo", "📊 Resumen anual"], key="amway_seccion")
     st.title(seccion.split(" ", 1)[1])
-    if seccion == "📅 Ventas del mes":
+    if seccion == "🧾 Pedidos":
+        pedidos.seccion_pedidos()
+    elif seccion == "📦 Stock":
+        pedidos.seccion_stock()
+    elif seccion == "📅 Ventas del mes":
         _ventas_del_mes()
-    elif seccion == "🔎 Buscar y editar personas":
-        _buscar_personas()
+    elif seccion == "👥 Clientes":
+        t1, t2 = st.tabs(["👤 Fichas de clientes", "🔎 Compras por persona"])
+        with t1:
+            pedidos.fichas_clientes()
+        with t2:
+            _buscar_personas()
     elif seccion == "🤝 Asociados":
         _asociados()
     elif seccion == "🧴 Catálogo":
-        _catalogo()
+        t1, t2 = st.tabs(["💲 Precios y puntos", "🧴 Fichas de productos"])
+        with t1:
+            pedidos.tabla_precios()
+        with t2:
+            _catalogo()
     else:
         _resumen()

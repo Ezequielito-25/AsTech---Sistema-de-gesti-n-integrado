@@ -11,7 +11,7 @@ from astech import datos as db
 from astech.importar import render_importador
 from astech.pdf_presupuesto import generar_presupuesto
 from comun import ui
-from comun.formato import dolares, pesos
+from comun.formato import dolares, md, pesos
 from comun.formato import fecha as ver_fecha
 
 
@@ -97,7 +97,7 @@ def _productos():
         col_txt.markdown(
             f"**{p['descripcion']}**  \n"
             f"Serie: {p['numero_serie'] or 'sin número de serie'}  \n"
-            f"{pesos(p['precio_ars'])} · {dolares(p['precio_usd'])}  \n"
+            f"{md(pesos(p['precio_ars']))} · {md(dolares(p['precio_usd']))}  \n"
             f"Cargado el {ver_fecha(p['creado'])}"
         )
         with col_txt.expander("Ver historial y editar"):
@@ -192,7 +192,7 @@ def _clientes():
                 st.info("Este cliente todavía no tiene operaciones.")
             for op in ops:
                 etiqueta = "Venta" if op["tipo"] == "venta" else "Reparación"
-                with st.expander(f"#{op['id']} · {etiqueta} · {ver_fecha(op['fecha'])} · {pesos(op['monto_ars'])}"):
+                with st.expander(md(f"#{op['id']} · {etiqueta} · {ver_fecha(op['fecha'])} · {pesos(op['monto_ars'])}")):
                     with st.form(f"form_op_{op['id']}"):
                         f_fecha = st.date_input("Fecha de la visita o compra",
                                                 value=date.fromisoformat(op["fecha"]),
@@ -237,9 +237,9 @@ def _clientes():
     with tab_op:
         aviso = st.session_state.pop("aviso_operacion", None)
         if aviso:
-            st.success(aviso[0])
+            st.success(md(aviso[0]))
             if aviso[1]:
-                st.warning(aviso[1])
+                st.warning(md(aviso[1]))
         clientes = db.listar_clientes()
         if not clientes:
             st.info("Primero cargá un cliente.")
@@ -270,7 +270,7 @@ def _clientes():
                 total_ars = sum(i["precio_ars"] * i["cantidad"] for i in items)
                 total_usd = sum(i["precio_usd"] * i["cantidad"] for i in items)
                 descripcion = ""
-                st.write(f"**Total:** {pesos(total_ars)} · {dolares(total_usd)}")
+                st.write(md(f"**Total:** {pesos(total_ars)} · {dolares(total_usd)}"))
             else:
                 items = []
                 descripcion = st.text_area("Descripción del problema / trabajo a realizar",
@@ -313,9 +313,9 @@ def _clientes():
     with tab_pago:
         aviso = st.session_state.pop("aviso_pago", None)
         if aviso:
-            st.success(aviso[0])
+            st.success(md(aviso[0]))
             if aviso[1]:
-                st.info(aviso[1])
+                st.info(md(aviso[1]))
         df = db.listar_operaciones()
         pendientes = df[(df["deuda_ars"] > 0.005) | (df["deuda_usd"] > 0.005)] if not df.empty else df
         if pendientes.empty:

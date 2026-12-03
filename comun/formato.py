@@ -34,3 +34,11 @@ def fecha(valor):
         return f"{d:%d/%m/%Y}"
     except ValueError:
         return str(valor)
+
+
+def md(texto):
+    """Prepara un texto con montos para mostrarlo con formato (st.markdown, st.success, títulos, etc.).
+    Streamlit toma lo que queda entre dos signos $ como una fórmula matemática y lo desarma
+    ("$ 50.000 · ganancia $ 14.000"). Con la barra invertida el $ se muestra normal.
+    No usar en tablas, métricas ni PDF: ahí el $ ya se ve bien y la barra aparecería."""
+    return str(texto).replace("\\$", "$").replace("$", "\\$")

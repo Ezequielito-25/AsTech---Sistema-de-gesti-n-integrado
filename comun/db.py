@@ -89,6 +89,16 @@ class _Conexion:
             self._c.execute("BEGIN")
         return self._c.execute(sql.replace("?", "%s"), params or None)
 
+    def executemany(self, sql, filas):
+        """La misma escritura para muchas filas, enviadas juntas (mucho más rápido que una por una)."""
+        filas = list(filas)
+        if not filas:
+            return
+        if not self._en_transaccion():
+            self._c.execute("BEGIN")
+        with self._c.cursor() as cur:
+            cur.executemany(sql.replace("?", "%s"), filas)
+
     def commit(self):
         if self._en_transaccion():
             self._c.execute("COMMIT")

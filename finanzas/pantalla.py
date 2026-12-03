@@ -11,7 +11,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from comun.formato import pesos
+from comun.formato import md, pesos
 from finanzas import datos as pdb
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
@@ -34,14 +34,14 @@ def _col_monto(label="Monto ($)"):
 
 def _barra(gastado, presupuesto, etiqueta, es_meta=False):
     ratio = gastado / presupuesto if presupuesto > 0 else 0.0
-    st.progress(min(ratio, 1.0), text=f"{etiqueta}: {_money(gastado)} de {_money(presupuesto)} ({ratio:.0%})")
+    st.progress(min(ratio, 1.0), text=md(f"{etiqueta}: {_money(gastado)} de {_money(presupuesto)} ({ratio:.0%})"))
     if es_meta:
         if ratio >= 1:
             st.success("¡Meta cumplida!")
         else:
-            st.info(f"Te faltan {_money(presupuesto - gastado)} para la meta")
+            st.info(md(f"Te faltan {_money(presupuesto - gastado)} para la meta"))
     elif presupuesto > 0 and gastado > presupuesto:
-        st.error(f"Te pasaste por {_money(gastado - presupuesto)}")
+        st.error(md(f"Te pasaste por {_money(gastado - presupuesto)}"))
     elif ratio >= 0.8:
         st.warning("Cuidado: ya usaste más del 80%")
     else:
