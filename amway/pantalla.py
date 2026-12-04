@@ -444,10 +444,12 @@ def render():
     elif seccion == "🤝 Asociados":
         _asociados()
     elif seccion == "🧴 Catálogo":
-        t1, t2 = st.tabs(["💲 Precios y puntos", "🧴 Fichas de productos"])
+        t1, t2, t3 = st.tabs(["💲 Precios y puntos", "📄 Actualizar desde lista PDF", "🧴 Fichas de productos"])
         with t1:
             pedidos.tabla_precios()
         with t2:
+            pedidos.actualizar_desde_pdf()
+        with t3:
             _catalogo()
     else:
         _resumen()

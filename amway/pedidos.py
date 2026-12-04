@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from amway import datos_pedidos as dp
+from amway import lista_precios as lp
 from comun.db import digitos
 from comun.formato import fecha as ver_fecha
 from comun.formato import md, numero, pesos
@@ -550,3 +551,84 @@ def fichas_clientes():
                 dp.eliminar_cliente(cid)
                 st.session_state["aviso_clientes"] = f"Ficha eliminada: {c['nombre']} (sus pedidos se conservan)."
                 st.rerun()
+
+
+# ---------------------------------------------------------------- ACTUALIZAR DESDE LA LISTA PDF
+@st.cache_data(show_spinner="Leyendo la lista de precios…", max_entries=3)
+def _leer_lista(contenido):
+    return lp.leer_pdf(contenido)
+
+
+def _cambio(antes, despues, plata=True):
+    f = pesos if plata else numero
+    a = f(antes) if antes else "—"
+    d = f(despues) if despues else "—"
+    return d if a == d else f"{a} → {d}"
+
+
+def actualizar_desde_pdf():
+    aviso = st.session_state.pop("aviso_lista_pdf", None)
+    if aviso:
+        st.success(aviso)
+    st.caption("Subí la **lista de precios de Empresarios** que te da Amway (PDF). Trae precio cliente, "
+               "precio empresario, puntos y VNS de cada producto. Antes de cambiar nada te muestro qué se va "
+               "a actualizar. Los pedidos ya registrados no cambian: guardan el precio del momento.")
+    archivo = st.file_uploader("Lista de precios (PDF)", type=["pdf"], key="lp_pdf")
+    oficiales = st.toggle("Usar los nombres oficiales de la lista", value=True, key="lp_nombres",
+                          help="Si lo desactivás, los productos que ya tenés conservan el nombre actual.")
+    if not archivo:
+        return
+    try:
+        lista = _leer_lista(archivo.getvalue())
+    except Exception as e:
+        st.error(f"No pude leer el PDF: {e}")
+        return
+    if not lista:
+        st.error("No encontré productos en ese PDF. ¿Es la lista de precios de Amway?")
+        return
+    if all(p["precio_empresario"] is None for p in lista):
+        st.warning("Esta lista no trae precio empresario (parece la de Clientes). "
+                   "Solo se van a actualizar los precios al público.")
+
+    plan = lp.planificar(lista, usar_nombres_oficiales=oficiales)
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("En la lista", len(lista))
+    m2.metric("A actualizar", len(plan["actualizar"]))
+    m3.metric("Nuevos", len(plan["nuevos"]))
+    m4.metric("Sin cambios", plan["sin_cambios"])
+    por_cat = {}
+    for p in lista:
+        por_cat[p["categoria"] or "Sin categoría"] = por_cat.get(p["categoria"] or "Sin categoría", 0) + 1
+    st.caption(" · ".join(f"{c}: {n}" for c, n in por_cat.items()))
+
+    if plan["actualizar"]:
+        with st.expander(f"Ver los {len(plan['actualizar'])} productos que cambian"):
+            st.dataframe(pd.DataFrame([{
+                "Producto": nuevo.get("nombre", actual["nombre"]),
+                "Precio cliente": _cambio(actual["precio_cliente"], nuevo.get("precio_cliente", actual["precio_cliente"])),
+                "Precio empresario": _cambio(actual["precio_empresario"],
+                                             nuevo.get("precio_empresario", actual["precio_empresario"])),
+                "Puntos": _cambio(actual["puntos"], nuevo.get("puntos", actual["puntos"]), plata=False),
+                "Antes se llamaba": actual["nombre"] if "nombre" in cambios else "",
+            } for actual, nuevo, cambios in plan["actualizar"]]), hide_index=True, width="stretch")
+    if plan["nuevos"]:
+        with st.expander(f"Ver los {len(plan['nuevos'])} productos nuevos"):
+            st.dataframe(pd.DataFrame([{
+                "Producto": p["nombre"], "Código": p["codigo"], "Categoría": p["categoria"],
+                "Línea": p["subcategoria"] or "", "Precio cliente": _o_guion(p["precio_cliente"]),
+                "Precio empresario": _o_guion(p["precio_empresario"]),
+                "Puntos": numero(p["puntos"], 2) if p["puntos"] is not None else "—",
+            } for p in plan["nuevos"]]), hide_index=True, width="stretch")
+    if plan["fuera_de_lista"]:
+        st.caption("No figuran en la lista (se dejan como están): "
+                   + ", ".join(c["nombre"] for c in plan["fuera_de_lista"]) + ".")
+
+    if not plan["actualizar"] and not plan["nuevos"]:
+        st.success("El catálogo ya está igual que la lista. No hay nada para actualizar.")
+        return
+    if st.button(f"✅ Aplicar: actualizar {len(plan['actualizar'])} y agregar {len(plan['nuevos'])}",
+                 type="primary", key="lp_aplicar"):
+        actualizados, agregados = lp.aplicar(plan)
+        st.session_state["aviso_lista_pdf"] = (f"Catálogo actualizado: {actualizados} producto(s) actualizados "
+                                               f"y {agregados} nuevos.")
+        st.rerun()

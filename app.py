@@ -12,7 +12,7 @@ import streamlit as st
 
 from amway import pantalla as amway
 from astech import pantalla as astech
-from comun import auth, estilo, ui
+from comun import auth, estilo, pantalla_respaldos, ui
 from finanzas import pantalla as finanzas
 
 # Hora de Argentina también en la nube (los servidores de Streamlit Cloud usan hora UTC:
@@ -25,7 +25,8 @@ st.set_page_config(page_title="Gestión", page_icon="🗂️", layout="wide", in
 estilo.aplicar()
 auth.exigir_login()  # nada más se muestra sin ingresar
 
-SISTEMAS = {"astech": astech.render, "finanzas": finanzas.render, "amway": amway.render}
+SISTEMAS = {"astech": astech.render, "finanzas": finanzas.render, "amway": amway.render,
+            "respaldos": pantalla_respaldos.render}
 
 
 def _entrar(clave):
@@ -42,4 +43,4 @@ if sistema in SISTEMAS:
     ui.barra_superior(sistema, al_volver=_volver_al_inicio, al_salir=auth.cerrar_sesion)
     SISTEMAS[sistema]()
 else:
-    ui.pantalla_inicio(al_elegir=_entrar, al_salir=auth.cerrar_sesion)
+    ui.pantalla_inicio(al_elegir=_entrar, al_salir=auth.cerrar_sesion, al_respaldos=lambda: _entrar("respaldos"))

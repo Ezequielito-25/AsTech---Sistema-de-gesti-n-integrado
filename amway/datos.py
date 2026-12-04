@@ -57,6 +57,10 @@ def crear_tablas():
         ALTER TABLE amway_productos ADD COLUMN IF NOT EXISTS precio_empresario DOUBLE PRECISION;
         CREATE UNIQUE INDEX IF NOT EXISTS amway_productos_nombre_uq ON amway_productos (lower(nombre));
         ALTER TABLE amway_productos ADD COLUMN IF NOT EXISTS puntos DOUBLE PRECISION;
+        -- Datos de la lista de precios oficial (PDF)
+        ALTER TABLE amway_productos ADD COLUMN IF NOT EXISTS subcategoria TEXT;
+        ALTER TABLE amway_productos ADD COLUMN IF NOT EXISTS vns DOUBLE PRECISION;
+        ALTER TABLE amway_productos ADD COLUMN IF NOT EXISTS lista_actualizada TEXT;
         -- Las ventas que vienen de un pedido quedan marcadas con su número de pedido
         ALTER TABLE amway_registros ADD COLUMN IF NOT EXISTS pedido_id INTEGER;
         ALTER TABLE amway_registros ADD COLUMN IF NOT EXISTS cantidad INTEGER;

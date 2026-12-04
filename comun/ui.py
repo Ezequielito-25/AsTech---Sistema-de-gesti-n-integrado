@@ -34,12 +34,20 @@ SISTEMAS_UI = {
     "amway": {"nombre": "Amway", "subtitulo": "Ventas, stock y asociados",
               "c1": "#1E8E3E", "c2": "#4CD964", "sombra": "rgba(30, 142, 62, .38)", "glifo": _HOJA},
 }
+_ESCUDO = ('<path d="M60 26l30 11v22c0 19-13 32-30 38-17-6-30-19-30-38V37z" fill="#fff"/>'
+           '<path d="M47 60l9 9 17-18" fill="none" stroke="{c1}" stroke-width="7" stroke-linecap="round" '
+           'stroke-linejoin="round"/>')
+# Secciones que no van como ícono grande en el inicio (se abren con un botón chico)
+SECCIONES_EXTRA = {
+    "respaldos": {"nombre": "Respaldos", "subtitulo": "Copias de seguridad",
+                  "c1": "#3A3A3C", "c2": "#8E8E93", "sombra": "rgba(58, 58, 60, .32)", "glifo": _ESCUDO},
+}
 _LOGIN = {"c1": "#1C1C1E", "c2": "#5A5A60", "sombra": "rgba(0, 0, 0, .28)", "glifo": _CANDADO}
 
 
 def icono_svg(clave, tam=120):
     """Logo del sistema como SVG (cuadrado redondeado con degradé y dibujo blanco)."""
-    s = SISTEMAS_UI.get(clave, _LOGIN)
+    s = SISTEMAS_UI.get(clave) or SECCIONES_EXTRA.get(clave) or _LOGIN
     gid = f"g_{clave}_{tam}"
     glifo = s["glifo"].replace("{c1}", s["c1"])
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{tam}" height="{tam}" viewBox="0 0 120 120">'
@@ -54,7 +62,7 @@ def _uri(svg):
 
 def aplicar_color(clave):
     """Usa el color del sistema en los botones principales y en el menú."""
-    s = SISTEMAS_UI[clave]
+    s = SISTEMAS_UI.get(clave) or SECCIONES_EXTRA[clave]
     st.markdown(f"<style>:root {{ --acento: {s['c1']}; --acento-2: {s['c2']}; "
                 f"--acento-sombra: {s['sombra']}; }}</style>", unsafe_allow_html=True)
 
@@ -122,7 +130,7 @@ def _html_con_reloj(html):
 
 
 # ---------------------------------------------------------------- PANTALLA DE INICIO
-def pantalla_inicio(al_elegir, al_salir):
+def pantalla_inicio(al_elegir, al_salir, al_respaldos=None):
     """Los tres sistemas en el centro, como íconos de iPhone. `al_elegir(clave)` se llama al tocar uno."""
     css = []
     for clave, s in SISTEMAS_UI.items():
@@ -149,7 +157,9 @@ def pantalla_inicio(al_elegir, al_salir):
                           help=s["subtitulo"])
                 st.markdown(f"<div class='app-sub'>{s['subtitulo']}</div>", unsafe_allow_html=True)
 
-    with st.container(key="inicio_salir"):
+    with st.container(key="inicio_salir", horizontal=True, horizontal_alignment="center"):
+        if al_respaldos:
+            st.button("🛡️ Respaldos", key="nav_respaldos", on_click=al_respaldos)
         st.button("Cerrar sesión", key="nav_salir_inicio", on_click=al_salir)
 
 
@@ -169,7 +179,7 @@ def encabezado_login():
 # ---------------------------------------------------------------- DENTRO DE UN SISTEMA
 def barra_superior(clave, al_volver, al_salir):
     """Barra flotante arriba: Inicio y el sistema a la izquierda; saludo, reloj y Salir a la derecha."""
-    s = SISTEMAS_UI[clave]
+    s = SISTEMAS_UI.get(clave) or SECCIONES_EXTRA[clave]
     with st.container(key="barra"):
         c_inicio, c_marca, c_reloj, c_salir = st.columns([0.9, 2.4, 2.4, 0.8], vertical_alignment="center")
         c_inicio.button("‹  Inicio", key="nav_inicio", on_click=al_volver)
