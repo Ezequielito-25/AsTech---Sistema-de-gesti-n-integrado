@@ -206,9 +206,34 @@ button[data-variant="segmented_control"][data-selected="true"] p { color: var(--
 [data-testid="stDataFrame"], [data-testid="stTable"] {
     border-radius: 18px;
     overflow: hidden;
-    box-shadow: var(--sombra-1);
+    box-shadow: 0 1px 2px rgba(60, 70, 110, .06), 0 6px 18px rgba(60, 70, 110, .07);
+    background: #FAFBFD;
+    border: 1px solid #E3E8F2;
+}
+
+/* ---------- Manual de productos ---------- */
+.manual-hoja {
+    width: 100%; display: block; border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.08);
     background: #fff;
 }
+.manual-hoja-grande { border-radius: 12px; box-shadow: none; }
+.manual-tarjeta {
+    background: var(--marca-fondo); border-radius: 22px; overflow: hidden;
+    box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 8px 22px rgba(0,0,0,.07);
+}
+.manual-portada { width: 100%; display: block; aspect-ratio: 5 / 4; object-fit: cover; }
+.manual-tarjeta-texto { padding: .9rem 1.1rem 1rem; }
+.manual-marca { font-weight: 800; letter-spacing: .14em; font-size: 1.15rem; color: var(--marca); }
+.manual-que { color: #3A3A44; font-size: .92rem; margin-top: .15rem; }
+.manual-cuenta { color: #8E8E93; font-size: .8rem; margin-top: .35rem; }
+.manual-titulo {
+    background: var(--marca-fondo); border-left: 6px solid var(--marca);
+    border-radius: 18px; padding: .9rem 1.2rem; margin: .4rem 0 .9rem;
+}
+.manual-titulo span { font-weight: 800; letter-spacing: .14em; font-size: 1.5rem; color: var(--marca); }
+.manual-titulo small { display: block; color: #3A3A44; font-size: .95rem; margin-top: .1rem; }
+.manual-paginas { text-align: center; color: #6E6E73; font-size: .9rem; }
 [data-testid="stAlert"] > div { border-radius: 16px !important; border: none !important; }
 hr { border-color: var(--linea) !important; }
 

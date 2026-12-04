@@ -21,6 +21,9 @@ HORARIO_CRON = "0 6 * * *"          # 06:00 UTC = 03:00 en Argentina
 FUNCION = "public.hacer_respaldo"   # las pruebas la cambian para trabajar en tablas temporales
 GUARDAR_AUTOMATICOS = 30
 GUARDAR_OTROS = 15
+# Tablas que no se respaldan: el Manual de productos son imágenes de los PDF oficiales (pesan mucho
+# y se vuelven a generar con herramientas/cargar_manuales.py)
+SIN_RESPALDO = ["respaldos", "amway_manual"]
 
 # Al restaurar, primero las tablas "padre" y después las que dependen de ellas
 ORDEN = ["clientes", "productos", "imagenes", "operaciones", "operacion_items", "clientes_eliminados",
@@ -43,7 +46,8 @@ def _sql_funcion():
     BEGIN
         FOR t IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                  WHERE c.relkind = 'r' AND n.nspname = current_schema()
-                   AND c.relname <> 'respaldos' AND left(c.relname, 1) <> '_'
+                   AND c.relname NOT IN ({", ".join(f"'{t}'" for t in SIN_RESPALDO)})
+                   AND left(c.relname, 1) <> '_'
                  ORDER BY 1
         LOOP
             EXECUTE format('SELECT COALESCE(jsonb_agg(to_jsonb(x)), ''[]''::jsonb) FROM %I x', t) INTO filas;
@@ -174,7 +178,7 @@ def restaurar(respaldo_id):
         "SELECT c.relname AS t FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE c.relkind = 'r' AND n.nspname = current_schema()").fetchall()}
     tablas = [t for t in ORDEN if t in contenido and t in existentes]
-    tablas += sorted(t for t in contenido if t in existentes and t not in tablas and t != "respaldos")
+    tablas += sorted(t for t in contenido if t in existentes and t not in tablas and t not in SIN_RESPALDO)
     con.execute(f"TRUNCATE {', '.join(tablas)} RESTART IDENTITY CASCADE")
     for t in tablas:
         filas = contenido[t]

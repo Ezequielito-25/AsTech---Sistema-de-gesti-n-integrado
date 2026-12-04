@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from amway import datos as adb
-from amway import pedidos
+from amway import manual_pantalla, pedidos
 from comun import ui
 from comun.formato import md, numero, pesos
 from comun.formato import fecha as ver_fecha
@@ -427,8 +427,8 @@ def render():
     """Punto de entrada del sistema Amway (se llama desde el panel principal)."""
     adb.crear_tablas()
     seccion = ui.menu(["🧾 Pedidos", "📦 Stock", "📅 Ventas del mes", "👥 Clientes", "🤝 Asociados",
-                       "🧴 Catálogo", "📊 Resumen anual"], key="amway_seccion")
-    st.title(seccion.split(" ", 1)[1])
+                       "🧴 Catálogo", "📘 Manual", "📊 Resumen anual"], key="amway_seccion")
+    st.title("Manual de productos" if seccion == "📘 Manual" else seccion.split(" ", 1)[1])
     if seccion == "🧾 Pedidos":
         pedidos.seccion_pedidos()
     elif seccion == "📦 Stock":
@@ -451,5 +451,7 @@ def render():
             pedidos.actualizar_desde_pdf()
         with t3:
             _catalogo()
+    elif seccion == "📘 Manual":
+        manual_pantalla.render()
     else:
         _resumen()

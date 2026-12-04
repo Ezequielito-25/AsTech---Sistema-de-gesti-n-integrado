@@ -10,6 +10,10 @@ font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;70
 baseRadius = "0.85rem"
 buttonRadius = "full"
 showWidgetBorder = true
+# Tablas: encabezado pastel suave (las filas se pintan en comun/tablas.py con el color de cada sistema)
+dataframeHeaderBackgroundColor = "#E9EEF8"
+dataframeHeaderTextColor = "#3A4257"
+dataframeBorderColor = "#E3E8F2"
 chartCategoricalColors = ["#007AFF", "#34C759", "#AF52DE", "#FF9500", "#FF2D55", "#5AC8FA"]
 
 [client]

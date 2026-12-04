@@ -12,7 +12,7 @@ import streamlit as st
 
 from amway import pantalla as amway
 from astech import pantalla as astech
-from comun import auth, estilo, pantalla_respaldos, ui
+from comun import auth, estilo, pantalla_respaldos, tablas, ui
 from finanzas import pantalla as finanzas
 
 # Hora de Argentina también en la nube (los servidores de Streamlit Cloud usan hora UTC:
@@ -23,6 +23,7 @@ if hasattr(time, "tzset"):
 
 st.set_page_config(page_title="Gestión", page_icon="🗂️", layout="wide", initial_sidebar_state="collapsed")
 estilo.aplicar()
+tablas.activar()   # tablas con fondo pastel y números con formato argentino
 auth.exigir_login()  # nada más se muestra sin ingresar
 
 SISTEMAS = {"astech": astech.render, "finanzas": finanzas.render, "amway": amway.render,
