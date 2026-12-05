@@ -1,13 +1,12 @@
 """Pantallas de Amway para pedidos, stock, precios y fichas de clientes."""
 from datetime import date
-from urllib.parse import quote
 
 import pandas as pd
 import streamlit as st
 
 from amway import datos_pedidos as dp
 from amway import lista_precios as lp
-from comun.db import digitos
+from comun import whatsapp
 from comun.formato import fecha as ver_fecha
 from comun.formato import md, numero, pesos
 
@@ -34,9 +33,47 @@ def _o_guion(valor):
     return pesos(valor) if valor is not None and not pd.isna(valor) else "—"
 
 
-def _whatsapp(telefono, texto):
-    numero_wp = digitos(telefono)
-    return f"https://wa.me/{numero_wp}?text={quote(texto)}" if numero_wp else None
+def _productos_texto(items):
+    """'2 Daily Plus y Lecitina E' para los mensajes."""
+    return whatsapp.lista([f"{i['cantidad']} {i['producto']}" if i["cantidad"] > 1 else i["producto"] for i in items])
+
+
+def mensajes_pedido(p, items):
+    """[(botón, mensaje)] que tienen sentido según cómo está el pedido."""
+    nombre = whatsapp.primer_nombre(p["nombre"])
+    productos = _productos_texto(items)
+    total = pesos(p["total"])
+    mensajes = []
+    if not p["entregado"]:
+        if p["a_comprar"]:
+            mensajes.append(("📲 Avisar que está encargado",
+                             f"¡Hola {nombre}! 😊 Ya encargué tu pedido de Amway ({productos}). "
+                             f"Apenas me llegue te aviso para coordinar la entrega. ¡Gracias!"))
+        else:
+            cobro = "Ya está pago. " if p["pagado"] else f"Total: {total}. "
+            mensajes.append(("📲 Avisar que está listo",
+                             f"¡Hola {nombre}! 😊 Ya tengo listo tu pedido de Amway: {productos}. {cobro}"
+                             f"¿Cuándo te queda cómodo que te lo alcance?"))
+    if not p["pagado"]:
+        mensajes.append(("📲 Recordar el pago",
+                         f"¡Hola {nombre}! ¿Cómo estás? Te escribo para recordarte el pago de tu pedido de Amway "
+                         f"({productos}): {total}. Cuando puedas, avisame. ¡Gracias! 😊"))
+    if p["pagado"] and p["entregado"]:
+        mensajes.append(("📲 Agradecer la compra",
+                         f"¡Hola {nombre}! Gracias por tu compra de Amway 😊 Espero que disfrutes {productos}. "
+                         f"Cualquier consulta sobre cómo usarlos, escribime."))
+    return mensajes
+
+
+def _botones_whatsapp(telefono, mensajes, clave):
+    if not mensajes:
+        return
+    if not whatsapp.numero_wp(telefono):
+        st.caption(whatsapp.aviso_sin_numero(telefono))
+        return
+    with st.container(horizontal=True):
+        for i, (etiqueta, texto) in enumerate(mensajes):
+            whatsapp.boton(etiqueta, telefono, texto, key=f"{clave}_{i}")
 
 
 # ---------------------------------------------------------------- LÍNEAS DE PRODUCTOS (pedido y compra)
@@ -61,6 +98,10 @@ def _registrar_pedido():
         st.success(aviso[0])
         for texto in aviso[1]:
             st.warning(texto)
+        if len(aviso) > 2 and aviso[2]:
+            telefono, mensaje = aviso[2]
+            if whatsapp.numero_wp(telefono):
+                whatsapp.boton("📲 Mandarle la confirmación por WhatsApp", telefono, mensaje, key="ped_wp_confirmar")
 
     v = st.session_state.setdefault("ped_v", 0)   # al registrar cambia y el formulario queda vacío
     clientes = dp.listar_clientes()
@@ -173,9 +214,16 @@ def _registrar_pedido():
                 fecha, tipo, persona["id"], persona["nombre"], persona.get("telefono"),
                 persona.get("direccion"), lineas, pagado=pagado, entregado=entregado, notas=notas)
             avisos = [f"Falta comprar: {u} x {prod}. Quedó en la lista para comprar." for prod, u in faltantes]
+            total = sum(l["precio"] * l["cantidad"] for l in lineas)
+            estado = ("Algunos productos los tengo que encargar: apenas lleguen te aviso." if faltantes
+                      else "Ya está entregado." if entregado else "Ya lo tengo, coordinamos la entrega.")
+            confirmacion = (f"¡Hola {whatsapp.primer_nombre(persona['nombre'])}! 😊 Te confirmo tu pedido de Amway: "
+                            f"{_productos_texto(lineas)}. Total: {pesos(total)}"
+                            f"{' (ya está pago)' if pagado else ''}. {estado} ¡Gracias!")
             st.session_state["aviso_pedido"] = (
                 f"Pedido #{pedido_id} registrado para {persona['nombre'].strip()}. "
-                f"También quedó anotado en las ventas de {MESES[fecha.month - 1]}.", avisos)
+                f"También quedó anotado en las ventas de {MESES[fecha.month - 1]}.", avisos,
+                (persona.get("telefono"), confirmacion))
             st.session_state["ped_v"] = v + 1
             st.rerun()
 
@@ -234,14 +282,12 @@ def _lista_pedidos():
             m2.metric("Ganancia", pesos(p["ganancia"]),
                       help="Hay productos sin precio empresario: no se cuentan." if p["falta_costo"] else None)
             m3.metric("Puntos", numero(p["puntos"]))
-            t1, t2, t3 = st.columns([1, 1, 2])
+            t1, t2, _ = st.columns([1, 1, 2])
             k1, k2 = f"ped_pagado_{p['id']}", f"ped_entregado_{p['id']}"
             t1.toggle("Pagado", value=bool(p["pagado"]), key=k1, on_change=_marcar, args=(p["id"], "pagado", k1))
             t2.toggle("Entregado", value=bool(p["entregado"]), key=k2,
                       on_change=_marcar, args=(p["id"], "entregado", k2))
-            link = _whatsapp(p["telefono"], f"Hola {p['nombre']}! Te escribo por tu pedido de Amway.")
-            if link:
-                t3.markdown(f"[📲 Escribirle por WhatsApp]({link})")
+            _botones_whatsapp(p["telefono"], mensajes_pedido(p, items.get(p["id"], [])), f"ped_wp_{p['id']}")
             if p["notas"]:
                 st.caption(f"Notas: {p['notas']}")
             if p["a_comprar"] and p["entregado"]:
@@ -263,12 +309,16 @@ def _deudores():
         st.success("Nadie te debe nada. 🎉")
         return
     st.metric("Total que te deben", pesos(sum(f["debe"] for f in filas)))
-    for f in filas:
-        link = _whatsapp(f["telefono"], f"Hola {f['nombre']}! Te recuerdo el pago de tu pedido de Amway "
-                                        f"({pesos(f['debe'])}). ¡Gracias!")
-        texto = (f"**{f['nombre']}** debe **{pesos(f['debe'])}** · {f['pedidos']} pedido(s) · "
-                 f"desde el {ver_fecha(f['desde'])}")
-        st.markdown(md(texto) + (f"  ·  [📲 Recordarle por WhatsApp]({link})" if link else ""))
+    for n, f in enumerate(filas):
+        cuales = "tu pedido" if f["pedidos"] == 1 else f"tus {f['pedidos']} pedidos"
+        mensaje = (f"¡Hola {whatsapp.primer_nombre(f['nombre'])}! ¿Cómo estás? Te escribo para recordarte el pago de "
+                   f"{cuales} de Amway: {pesos(f['debe'])}. Cuando puedas, avisame. ¡Gracias! 😊")
+        with st.container(border=True):
+            c1, c2 = st.columns([3, 1.3], vertical_alignment="center")
+            c1.markdown(md(f"**{f['nombre']}** debe **{pesos(f['debe'])}**  \n"
+                           f"{f['pedidos']} pedido(s) · desde el {ver_fecha(f['desde'])}"))
+            whatsapp.boton("📲 Recordar el pago", f["telefono"], mensaje, key=f"deu_wp_{n}", contenedor=c2,
+                     ancho="stretch")
 
 
 def _ganancias():
@@ -300,7 +350,8 @@ def _ganancias():
 
 
 def seccion_pedidos():
-    t1, t2, t3, t4 = st.tabs(["➕ Registrar pedido", "📋 Pedidos", "💸 Quién me debe", "📈 Ganancias"])
+    t1, t2, t3, t4 = st.tabs(["➕ Registrar pedido", "📋 Pedidos", "💸 Quién me debe", "📈 Ganancias"],
+                                key="ped_pestana", on_change="rerun")
     with t1:
         _registrar_pedido()
     with t2:
@@ -423,7 +474,8 @@ def _lista_para_comprar():
 
 
 def seccion_stock():
-    t1, t2, t3 = st.tabs(["📦 Mi stock", "🛒 Registrar compra a Amway", "📝 Lista para comprar"])
+    t1, t2, t3 = st.tabs(["📦 Mi stock", "🛒 Registrar compra a Amway", "📝 Lista para comprar"],
+                         key="stock_pestana", on_change="rerun")
     with t1:
         _mi_stock()
     with t2:

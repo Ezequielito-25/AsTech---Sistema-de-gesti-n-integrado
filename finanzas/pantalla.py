@@ -292,7 +292,8 @@ def render():
     mes = c2.selectbox("Mes", list(range(1, 13)), index=hoy.month - 1,
                        format_func=lambda m: MESES[m - 1], key="pm_mes")
 
-    tab_mes, tab_dia, tab_anio = st.tabs(["🗓️ Mes", "💸 Día a día", "📈 Año"])
+    tab_mes, tab_dia, tab_anio = st.tabs(["🗓️ Mes", "💸 Día a día", "📈 Año"], key="fin_pestana",
+                                         on_change="rerun")
     with tab_mes:
         _pantalla_mes(anio, mes)
     with tab_dia:

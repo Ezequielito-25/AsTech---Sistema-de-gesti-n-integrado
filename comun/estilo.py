@@ -317,7 +317,41 @@ hr { border-color: var(--linea) !important; }
 [class*="st-key-app_"] button:hover { transform: translateY(-7px) scale(1.03); box-shadow: none !important; }
 [class*="st-key-app_"] button:active { transform: scale(.94); }
 .app-sub { text-align: center; color: var(--gris); font-size: .84rem; margin-top: -.35rem; }
-.st-key-inicio_salir { align-items: center; margin-top: 3.5rem; }
+/* Avisos del día (debajo de los íconos): una tarjeta por sistema; tocar un aviso lleva a esa pantalla */
+.st-key-inicio_avisos { max-width: 900px; margin: 2.2rem auto 0; width: 100%; }
+[class*="st-key-avisos_"] {
+    background: rgba(255, 255, 255, .62); border: 1px solid rgba(0, 0, 0, .05); border-radius: 22px;
+    padding: .85rem .8rem .9rem; gap: .45rem !important;
+    box-shadow: 0 10px 28px rgba(30, 40, 70, .07); backdrop-filter: blur(14px);
+}
+.aviso-titulo { font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+                color: var(--c); padding: .1rem .3rem 0; line-height: 1.4; margin-bottom: .35rem; }
+[class*="st-key-avisos_"] [data-testid="stElementContainer"]:has(.aviso-titulo) { margin-bottom: 0 !important; }
+[class*="st-key-aviso_"] button { position: relative; }
+[class*="st-key-aviso_"] button::after {
+    content: "›"; position: absolute; right: .8rem; top: 50%; transform: translateY(-52%);
+    font-size: 1.25rem; color: #B4B8C2; font-weight: 400;
+}
+[class*="st-key-aviso_"] button > div, [class*="st-key-aviso_"] button [data-testid="stMarkdownContainer"] {
+    width: 100%; justify-content: flex-start !important; text-align: left !important;
+}
+.aviso-vacio { color: var(--gris); font-size: .9rem; padding: .35rem .3rem; }
+[class*="st-key-aviso_"] button {
+    justify-content: flex-start !important; text-align: left; min-height: 0 !important;
+    padding: .55rem 1.9rem .55rem .75rem !important; border-radius: 14px !important; box-shadow: none !important;
+    background: #F6F7FA !important; border: 1px solid transparent !important;
+}
+[class*="st-key-aviso_"] button:hover { background: #EEF1F6 !important; transform: none !important; }
+[class*="st-key-aviso_"] button p { text-align: left; font-size: .87rem !important; line-height: 1.35;
+                                     font-weight: 500 !important; color: #2C2C3A !important; }
+[class*="st-key-aviso_"] button p + p { font-size: .78rem !important; color: var(--gris) !important;
+                                         font-weight: 400 !important; margin-top: .1rem; }
+[class*="st-key-aviso_alerta_"] button { background: #FFF5E8 !important; }
+[class*="st-key-aviso_alerta_"] button:hover { background: #FFEDD6 !important; }
+[class*="st-key-aviso_alerta_"] button p:first-child { color: #7A4300 !important; }
+[class*="st-key-aviso_ok_"] button { background: #EEF8F0 !important; }
+[class*="st-key-aviso_ok_"] button p:first-child { color: #1D6B35 !important; }
+.st-key-inicio_salir { align-items: center; margin-top: 2.2rem; }
 .st-key-inicio_salir button { padding: .35rem 1rem !important; }
 .st-key-inicio_salir button p { color: var(--gris) !important; font-weight: 500 !important; font-size: .9rem; }
 

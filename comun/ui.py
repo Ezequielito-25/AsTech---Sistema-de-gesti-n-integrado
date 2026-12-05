@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 import streamlit as st
 
+from comun import avisos
+
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
          "septiembre", "octubre", "noviembre", "diciembre"]
@@ -156,6 +158,8 @@ def pantalla_inicio(al_elegir, al_salir, al_respaldos=None):
                 st.button(s["nombre"], key=f"app_{clave}", on_click=al_elegir, args=(clave,),
                           help=s["subtitulo"])
                 st.markdown(f"<div class='app-sub'>{s['subtitulo']}</div>", unsafe_allow_html=True)
+
+    avisos.mostrar(SISTEMAS_UI)   # lo pendiente de cada sistema, debajo de su ícono
 
     with st.container(key="inicio_salir", horizontal=True, horizontal_alignment="center"):
         if al_respaldos:

@@ -2,7 +2,6 @@
 estadísticas y presupuestos en PDF."""
 from datetime import date, timedelta
 import re
-from urllib.parse import quote
 
 import pandas as pd
 import streamlit as st
@@ -11,6 +10,7 @@ from astech import datos as db
 from astech.importar import render_importador
 from astech.pdf_presupuesto import generar_presupuesto
 from comun import ui
+from comun import whatsapp
 from comun.formato import dolares, md, pesos
 from comun.formato import fecha as ver_fecha
 
@@ -18,6 +18,57 @@ from comun.formato import fecha as ver_fecha
 def limpiar_wp(numero):
     """Deja solo dígitos para poder armar el link de WhatsApp."""
     return re.sub(r"\D", "", numero or "")
+
+
+# ---------------------------------------------------------------- WHATSAPP
+def _monto_texto(ars, usd):
+    """'$ 50.000 + US$ 20' (solo lo que corresponde)."""
+    partes = [pesos(ars)] if (ars or 0) > 0.005 else []
+    if (usd or 0) > 0.005:
+        partes.append(dolares(usd))
+    return " + ".join(partes) or pesos(0)
+
+
+def _resumir(texto, largo=70):
+    texto = " ".join((texto or "").split())
+    return texto if len(texto) <= largo else texto[:largo].rsplit(" ", 1)[0] + "…"
+
+
+def mensajes_operacion(nombre, op):
+    """[(botón, mensaje)] según la operación: equipo listo, saldo pendiente o agradecimiento."""
+    n = whatsapp.primer_nombre(nombre)
+    deuda_ars = (op["monto_ars"] or 0) - (op["pagado_ars"] or 0)
+    deuda_usd = (op["monto_usd"] or 0) - (op["pagado_usd"] or 0)
+    debe = deuda_ars > 0.005 or deuda_usd > 0.005
+    saldo = _monto_texto(deuda_ars, deuda_usd)
+    mensajes = []
+    if op["tipo"] == "reparacion":
+        que = f" ({_resumir(op['descripcion'])})" if op.get("descripcion") else ""
+        cobro = f"El saldo a abonar es {saldo}. " if debe else ""
+        mensajes.append(("📲 Avisar que está listo",
+                         f"¡Hola {n}! 😊 Te escribo de AsTech: tu equipo ya está listo{que}. {cobro}"
+                         f"Podés pasar a retirarlo cuando quieras."))
+    if debe:
+        que = "compra" if op["tipo"] == "venta" else "reparación"
+        mensajes.append(("📲 Recordar el pago",
+                         f"¡Hola {n}! ¿Cómo estás? Te escribo de AsTech para recordarte el saldo pendiente de tu "
+                         f"{que} del {ver_fecha(op['fecha'])}: {saldo}. Cuando puedas, avisame. ¡Gracias!"))
+    elif op["tipo"] == "venta":
+        mensajes.append(("📲 Agradecer la compra",
+                         f"¡Hola {n}! Gracias por tu compra en AsTech 😊 Cualquier consulta o si necesitás "
+                         f"algo más, escribime."))
+    return mensajes
+
+
+def _botones_whatsapp(telefono, mensajes, clave):
+    if not mensajes:
+        return
+    if not whatsapp.numero_wp(telefono):
+        st.caption(whatsapp.aviso_sin_numero(telefono))
+        return
+    with st.container(horizontal=True):
+        for i, (etiqueta, texto) in enumerate(mensajes):
+            whatsapp.boton(etiqueta, telefono, texto, key=f"{clave}_{i}")
 
 
 def _mostrar_tabla(df, columnas):
@@ -202,6 +253,8 @@ def _clientes():
                         if st.form_submit_button("Guardar fecha y descripción"):
                             db.actualizar_operacion(op["id"], f_fecha, f_desc.strip())
                             st.success("Operación actualizada.")
+                    _botones_whatsapp(cli["telefono_wp"], mensajes_operacion(cli["nombre"], op),
+                                      f"op_wp_{op['id']}")
 
             st.markdown("---")
             st.markdown("**Eliminar cliente**")
@@ -240,6 +293,8 @@ def _clientes():
             st.success(md(aviso[0]))
             if aviso[1]:
                 st.warning(md(aviso[1]))
+            if len(aviso) > 2 and aviso[2] and whatsapp.numero_wp(aviso[2][0]):
+                whatsapp.boton("📲 Mandarle el detalle por WhatsApp", aviso[2][0], aviso[2][1], key="op_wp_confirmar")
         clientes = db.listar_clientes()
         if not clientes:
             st.info("Primero cargá un cliente.")
@@ -303,9 +358,23 @@ def _clientes():
                     deuda = ""
                     if saldo_ars > 0 or saldo_usd > 0:
                         deuda = f"Queda debiendo: {pesos(saldo_ars)} · {dolares(saldo_usd)}"
+                    n = whatsapp.primer_nombre(cliente["nombre"])
+                    total_txt = _monto_texto(total_ars, total_usd)
+                    pendiente = (f" Queda un saldo de {_monto_texto(saldo_ars, saldo_usd)}."
+                                 if saldo_ars > 0.005 or saldo_usd > 0.005 else "")
+                    if tipo == "venta":
+                        productos = whatsapp.lista([f"{i['cantidad']} {i['descripcion']}" if i["cantidad"] > 1
+                                              else i["descripcion"] for i in items])
+                        detalle = (f"¡Hola {n}! Gracias por tu compra en AsTech 😊 Te paso el detalle: {productos}. "
+                                   f"Total: {total_txt}.{pendiente}")
+                    else:
+                        trabajo = f" para: {_resumir(descripcion)}" if descripcion.strip() else ""
+                        precio = f" El presupuesto es de {total_txt}." if total_ars > 0 or total_usd > 0 else ""
+                        detalle = (f"¡Hola {n}! Te confirmo que recibimos tu equipo en AsTech{trabajo}.{precio}"
+                                   f"{pendiente} Te aviso apenas esté listo. ¡Gracias!")
                     st.session_state["aviso_operacion"] = (
                         f"{'Venta' if tipo == 'venta' else 'Reparación'} registrada a {cliente['nombre']}.",
-                        deuda)
+                        deuda, (cliente["telefono_wp"], detalle))
                     st.session_state["op_version"] = v + 1
                     st.rerun()
 
@@ -327,6 +396,8 @@ def _clientes():
             }
             op_sel = st.selectbox("Operación", list(deudas.keys()))
             op = deudas[op_sel]
+            recordatorio = [m for m in mensajes_operacion(op.cliente, op._asdict()) if "pago" in m[0]]
+            _botones_whatsapp(op.telefono_wp, recordatorio, f"pago_wp_{op.id}")
             with st.form("form_pago", clear_on_submit=True):
                 c1, c2 = st.columns(2)
                 p_ars = c1.number_input("Pago en ARS", min_value=0.0, step=100.0, key="pa_pago")
@@ -394,6 +465,15 @@ def _estadisticas():
             "cliente": "Cliente", "telefono_wp": "WhatsApp",
             "operaciones_pendientes": "Operaciones pendientes",
             "deuda_ars": "Debe ARS", "deuda_usd": "Debe USD"})
+        with st.expander("📲 Recordar pagos por WhatsApp"):
+            for n, r in enumerate(deudores.itertuples()):
+                c1, c2 = st.columns([3, 1.3], vertical_alignment="center")
+                saldo = _monto_texto(r.deuda_ars, r.deuda_usd)
+                c1.markdown(md(f"**{r.cliente}** debe {saldo}"))
+                mensaje = (f"¡Hola {whatsapp.primer_nombre(r.cliente)}! ¿Cómo estás? Te escribo de AsTech para "
+                           f"recordarte el saldo pendiente: {saldo}. Cuando puedas, avisame. ¡Gracias!")
+                whatsapp.boton("📲 Recordar el pago", r.telefono_wp, mensaje, key=f"est_wp_{n}", contenedor=c2,
+                         ancho="stretch")
 
     st.subheader("Detalle de operaciones del período")
     if ops.empty:
@@ -456,13 +536,12 @@ def _presupuestos():
         st.download_button("⬇️ Descargar presupuesto PDF", data=pdf,
                            file_name=nombre_archivo, mime="application/pdf", type="primary")
 
-        wp = limpiar_wp(cliente.get("telefono_wp", ""))
-        mensaje = (f"Hola {cliente['nombre']}! Te paso el presupuesto de AsTech. "
+        mensaje = (f"¡Hola {whatsapp.primer_nombre(cliente['nombre'])}! Te paso el presupuesto de AsTech. "
                    f"Cualquier consulta, avisame.")
-        if wp:
-            st.markdown(f"[📲 Abrir WhatsApp de {cliente['nombre']}]"
-                        f"(https://wa.me/{wp}?text={quote(mensaje)})  \n"
-                        "_Después de abrirlo, adjuntá el PDF descargado._")
+        if whatsapp.numero_wp(cliente.get("telefono_wp")):
+            whatsapp.boton(f"📲 Mandárselo a {cliente['nombre']} por WhatsApp", cliente.get("telefono_wp"),
+                           mensaje, key="pres_wp")
+            st.caption("Después de abrirlo, adjuntá el PDF descargado.")
     else:
         st.info("Agregá al menos un producto o un servicio para generar el presupuesto.")
 

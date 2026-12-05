@@ -12,7 +12,7 @@ import streamlit as st
 
 from amway import pantalla as amway
 from astech import pantalla as astech
-from comun import auth, estilo, pantalla_respaldos, tablas, ui, vigia
+from comun import auth, avisos, estilo, pantalla_respaldos, tablas, ui, vigia
 from finanzas import pantalla as finanzas
 
 # Hora de Argentina también en la nube (los servidores de Streamlit Cloud usan hora UTC:
@@ -36,6 +36,7 @@ def _entrar(clave):
 
 def _volver_al_inicio():
     st.session_state["sistema"] = None
+    avisos.refrescar()   # lo que hiciste en el sistema puede cambiar los avisos del inicio
 
 
 sistema = st.session_state.get("sistema")

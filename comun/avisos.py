@@ -1,0 +1,191 @@
+"""Avisos del día en la pantalla de inicio: lo que necesita tu atención en cada sistema, sin entrar a cada uno.
+
+Todo se calcula con UNA sola consulta a la base (cada ida y vuelta a Supabase tarda), y queda en memoria
+hasta que volvés al inicio desde un sistema (ahí pudo cambiar algo y se vuelve a calcular).
+Tocar un aviso te lleva directo a la pantalla donde se resuelve.
+"""
+from datetime import date, timedelta
+
+import streamlit as st
+
+from comun.db import conectar
+from comun.formato import dolares, pesos
+
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+         "septiembre", "octubre", "noviembre", "diciembre"]
+DIAS_AGOTADOS = 60          # productos vendidos en los últimos 60 días que se quedaron sin stock
+
+_SQL = """
+SELECT
+  -- AMWAY ------------------------------------------------------------------------------------
+  (SELECT COALESCE(SUM(i.precio * i.cantidad), 0) FROM amway_pedidos p
+     JOIN amway_pedido_items i ON i.pedido_id = p.id WHERE NOT p.pagado)                  AS aw_deuda,
+  (SELECT COUNT(DISTINCT (p.persona_tipo, COALESCE(p.persona_id::TEXT, p.nombre))) FROM amway_pedidos p
+     WHERE NOT p.pagado AND EXISTS (SELECT 1 FROM amway_pedido_items i
+                                    WHERE i.pedido_id = p.id AND i.precio * i.cantidad > 0))  AS aw_deudores,
+  (SELECT COUNT(*) FROM amway_pedidos p WHERE NOT p.entregado AND NOT EXISTS
+     (SELECT 1 FROM amway_pedido_items i WHERE i.pedido_id = p.id AND i.a_comprar > 0))    AS aw_listos,
+  (SELECT COALESCE(SUM(a_comprar), 0) FROM amway_pedido_items WHERE a_comprar > 0)          AS aw_comprar_unid,
+  (SELECT COUNT(DISTINCT producto) FROM amway_pedido_items WHERE a_comprar > 0)              AS aw_comprar_prod,
+  (SELECT ARRAY(
+     SELECT pr.nombre FROM amway_productos pr
+     WHERE EXISTS (SELECT 1 FROM amway_pedido_items i JOIN amway_pedidos p ON p.id = i.pedido_id
+                   WHERE i.producto_id = pr.id AND p.fecha >= %(desde_agotados)s)
+       AND COALESCE((SELECT SUM(m.cantidad) FROM amway_movimientos m WHERE m.producto_id = pr.id), 0) <= 0
+       AND NOT EXISTS (SELECT 1 FROM amway_pedido_items i WHERE i.producto_id = pr.id AND i.a_comprar > 0)
+     ORDER BY lower(pr.nombre)))                                                            AS aw_agotados,
+  -- ASTECH ------------------------------------------------------------------------------------
+  (SELECT COALESCE(SUM(GREATEST(monto_ars - pagado_ars, 0)), 0) FROM operaciones)            AS at_deuda_ars,
+  (SELECT COALESCE(SUM(GREATEST(monto_usd - pagado_usd, 0)), 0) FROM operaciones)            AS at_deuda_usd,
+  (SELECT COUNT(DISTINCT cliente_id) FROM operaciones
+     WHERE monto_ars - pagado_ars > 0.005 OR monto_usd - pagado_usd > 0.005)                 AS at_deudores,
+  (SELECT COUNT(*) FROM operaciones WHERE tipo = 'venta' AND fecha >= %(inicio_mes)s)       AS at_ventas_mes,
+  (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND fecha >= %(inicio_mes)s)  AS at_reparaciones_mes,
+  -- FINANZAS ----------------------------------------------------------------------------------
+  (SELECT row_to_json(m) FROM pres_meses m WHERE anio = %(anio)s AND mes = %(mes)s)          AS fi_config,
+  (SELECT COALESCE(SUM(monto), 0) FROM pres_ingresos WHERE anio = %(anio)s AND mes = %(mes)s) AS fi_ingresos,
+  (SELECT COALESCE(SUM(monto), 0) FROM pres_fijos WHERE anio = %(anio)s AND mes = %(mes)s)    AS fi_fijos,
+  (SELECT COALESCE(SUM(monto), 0) FROM pres_suscripciones
+     WHERE anio = %(anio)s AND mes = %(mes)s)                                                  AS fi_subs,
+  (SELECT json_object_agg(categoria, total) FROM
+     (SELECT categoria, SUM(monto) AS total FROM pres_gastos
+      WHERE fecha BETWEEN %(inicio_mes)s AND %(fin_mes)s GROUP BY categoria) g)               AS fi_gastado
+"""
+
+
+def _consultar(hoy):
+    inicio = hoy.replace(day=1)
+    fin = (inicio + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    con = conectar()
+    try:
+        # Consulta directa (con %(nombre)s): el marcador "?" del envoltorio no sirve para parámetros con nombre
+        cur = con._c.execute(_SQL, {"desde_agotados": (hoy - timedelta(days=DIAS_AGOTADOS)).isoformat(),
+                                    "inicio_mes": inicio.isoformat(), "fin_mes": fin.isoformat(),
+                                    "anio": hoy.year, "mes": hoy.month})
+        return dict(cur.fetchone())
+    finally:
+        con.close()
+
+
+# ------------------------------------------------------------------ armado de los avisos
+def _aviso(texto, destino, tono="normal", detalle=None):
+    """tono: 'alerta' (hay que hacer algo), 'normal' (para tener en cuenta) u 'ok' (todo bien)."""
+    return {"texto": texto, "detalle": detalle, "destino": destino, "tono": tono}
+
+
+def _plural(n, uno, varios):
+    return f"{n} {uno if n == 1 else varios}"
+
+
+def _avisos_amway(d):
+    avisos = []
+    ir = {"sistema": "amway", "amway_seccion": "🧾 Pedidos"}
+    if d["aw_deuda"] > 0.5:
+        avisos.append(_aviso(f"{_plural(d['aw_deudores'], 'persona te debe', 'personas te deben')} "
+                             f"{pesos(d['aw_deuda'])}", {**ir, "ped_pestana": "💸 Quién me debe"}, "alerta"))
+    if d["aw_listos"]:
+        avisos.append(_aviso(f"{_plural(d['aw_listos'], 'pedido listo', 'pedidos listos')} para entregar",
+                             {**ir, "ped_pestana": "📋 Pedidos", "ped_filtro": "Por entregar"}, "alerta"))
+    if d["aw_comprar_unid"]:
+        avisos.append(_aviso(f"Falta comprar {_plural(d['aw_comprar_unid'], 'unidad', 'unidades')} "
+                             f"({_plural(d['aw_comprar_prod'], 'producto', 'productos')}) para pedidos",
+                             {"sistema": "amway", "amway_seccion": "📦 Stock",
+                              "stock_pestana": "📝 Lista para comprar"}))
+    agotados = d["aw_agotados"] or []
+    if agotados:
+        nombres = ", ".join(agotados[:2]) + (f" y {len(agotados) - 2} más" if len(agotados) > 2 else "")
+        avisos.append(_aviso(f"Sin stock: {nombres}", {"sistema": "amway", "amway_seccion": "📦 Stock",
+                                                       "stock_pestana": "📦 Mi stock"},
+                             detalle="Los vendiste en los últimos 2 meses"))
+    return avisos
+
+
+def _avisos_astech(d):
+    avisos = []
+    if d["at_deuda_ars"] > 0.5 or d["at_deuda_usd"] > 0.005:
+        montos = " + ".join(([pesos(d["at_deuda_ars"])] if d["at_deuda_ars"] > 0.5 else [])
+                            + ([dolares(d["at_deuda_usd"])] if d["at_deuda_usd"] > 0.005 else []))
+        avisos.append(_aviso(f"{_plural(d['at_deudores'], 'cliente te debe', 'clientes te deben')} {montos}",
+                             {"sistema": "astech", "astech_seccion": "📊 Estadísticas"}, "alerta"))
+    v, r = d["at_ventas_mes"], d["at_reparaciones_mes"]
+    hechos = ([_plural(v, "venta", "ventas")] if v else []) + ([_plural(r, "reparación", "reparaciones")] if r else [])
+    if hechos:
+        avisos.append(_aviso(f"Este mes: {' y '.join(hechos)}",
+                             {"sistema": "astech", "astech_seccion": "📊 Estadísticas"}))
+    return avisos
+
+
+def _avisos_finanzas(d, hoy):
+    from finanzas import datos as pdb      # acá adentro: así el inicio no depende de cargar Finanzas antes
+    mes = MESES[hoy.month - 1]
+    ir = {"sistema": "finanzas", "pm_anio": hoy.year, "pm_mes": hoy.month}
+    if d["fi_ingresos"] <= 0:
+        return [_aviso(f"Todavía no cargaste los ingresos de {mes}", {**ir, "fin_pestana": "🗓️ Mes"}, "alerta")]
+    cfg = d["fi_config"] or {"anio": hoy.year, "mes": hoy.month, **pdb.CONFIG_POR_DEFECTO}
+    gastado = {c: float((d["fi_gastado"] or {}).get(c, 0) or 0) for c in pdb.CATEGORIAS}
+    r = pdb._calcular(cfg, float(d["fi_ingresos"]), float(d["fi_fijos"]), float(d["fi_subs"]), gastado)
+    ir_dia = {**ir, "fin_pestana": "💸 Día a día"}
+    if r["libre"] <= 0:
+        return [_aviso(f"En {mes} no te queda libre para gastar", {**ir, "fin_pestana": "🗓️ Mes"}, "alerta",
+                       "El ahorro, los fijos y las suscripciones se llevan todo")]
+    usado = r["total_gastado"] / r["libre"]
+    resta = r["libre"] - r["total_gastado"]
+    # Cuánto "debería" llevar gastado a esta altura del mes, si gastara parejo
+    ultimo_dia = ((hoy.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)).day
+    esperado = hoy.day / ultimo_dia
+    if resta < 0:
+        return [_aviso(f"Te pasaste {pesos(-resta)} del libre de {mes}", ir_dia, "alerta")]
+    tono = "alerta" if usado > esperado + 0.1 else "ok"
+    ritmo = "vas más rápido que el mes" if tono == "alerta" else "vas bien para el día del mes"
+    return [_aviso(f"Gastaste {usado:.0%} del libre de {mes}", ir_dia, tono,
+                   f"Te quedan {pesos(resta)} · {ritmo}")]
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def calcular(hoy):
+    """{sistema: [avisos]}. Si algo falla (por ejemplo, una tabla que todavía no existe), ese sistema queda sin
+    avisos: el inicio nunca debe dejar de mostrarse por esto."""
+    try:
+        d = _consultar(hoy)
+    except Exception:
+        return {}
+    resultado = {}
+    for clave, armar in (("astech", _avisos_astech), ("finanzas", lambda d: _avisos_finanzas(d, hoy)),
+                         ("amway", _avisos_amway)):
+        try:
+            resultado[clave] = armar(d)
+        except Exception:
+            resultado[clave] = []
+    return resultado
+
+
+def refrescar():
+    """Se llama al volver al inicio: lo que hiciste en un sistema puede cambiar los avisos."""
+    calcular.clear()
+
+
+def ir(destino):
+    """Callback de un aviso: abre el sistema en la pantalla (y pestaña) justa."""
+    for clave, valor in destino.items():
+        st.session_state[clave] = valor
+
+
+# ------------------------------------------------------------------ dibujo
+def mostrar(sistemas_ui):
+    """Una tarjeta por sistema, debajo de los íconos, en el mismo orden."""
+    avisos = calcular(date.today())
+    if not avisos:
+        return
+    with st.container(key="inicio_avisos"):
+        columnas = st.columns(len(sistemas_ui), gap="medium")
+        for col, (clave, s) in zip(columnas, sistemas_ui.items()):
+            lista = avisos.get(clave, [])
+            with col, st.container(key=f"avisos_{clave}"):
+                st.markdown(f"<div class='aviso-titulo' style='--c:{s['c1']}'>{s['nombre']}</div>",
+                            unsafe_allow_html=True)
+                if not lista:
+                    st.markdown("<div class='aviso-vacio'>✓ Todo al día</div>", unsafe_allow_html=True)
+                for n, a in enumerate(lista):
+                    etiqueta = a["texto"] + (f"\n\n{a['detalle']}" if a["detalle"] else "")
+                    st.button(etiqueta.replace("$", "\\$"), key=f"aviso_{a['tono']}_{clave}_{n}", on_click=ir,
+                              args=(a["destino"],), width="stretch")
