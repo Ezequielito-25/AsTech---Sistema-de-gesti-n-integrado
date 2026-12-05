@@ -23,7 +23,7 @@ GUARDAR_AUTOMATICOS = 30
 GUARDAR_OTROS = 15
 # Tablas que no se respaldan: el Manual de productos son imágenes de los PDF oficiales (pesan mucho
 # y se vuelven a generar con herramientas/cargar_manuales.py)
-SIN_RESPALDO = ["respaldos", "amway_manual"]
+SIN_RESPALDO = ["respaldos", "amway_manual", "diagnostico"]
 
 # Al restaurar, primero las tablas "padre" y después las que dependen de ellas
 ORDEN = ["clientes", "productos", "imagenes", "operaciones", "operacion_items", "clientes_eliminados",

@@ -12,7 +12,7 @@ import streamlit as st
 
 from amway import pantalla as amway
 from astech import pantalla as astech
-from comun import auth, estilo, pantalla_respaldos, tablas, ui
+from comun import auth, estilo, pantalla_respaldos, tablas, ui, vigia
 from finanzas import pantalla as finanzas
 
 # Hora de Argentina también en la nube (los servidores de Streamlit Cloud usan hora UTC:
@@ -42,6 +42,7 @@ sistema = st.session_state.get("sistema")
 if sistema in SISTEMAS:
     ui.aplicar_color(sistema)
     ui.barra_superior(sistema, al_volver=_volver_al_inicio, al_salir=auth.cerrar_sesion)
-    SISTEMAS[sistema]()
+    with vigia.vigilar(f"sistema={sistema} seccion={st.session_state.get(f'{sistema}_seccion')}"):
+        SISTEMAS[sistema]()
 else:
     ui.pantalla_inicio(al_elegir=_entrar, al_salir=auth.cerrar_sesion, al_respaldos=lambda: _entrar("respaldos"))
