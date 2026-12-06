@@ -12,7 +12,7 @@ import unicodedata
 
 from psycopg.pq import TransactionStatus
 from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 
 # Conexiones abiertas que se reutilizan. Abrir una conexión nueva a Supabase tarda bastante
 # (está lejos), así que se abren pocas y se van prestando a cada consulta.
@@ -60,6 +60,28 @@ def _obtener_pool():
     return _pool
 
 
+class SinConexion(RuntimeError):
+    """La base no respondió a tiempo. El mensaje dice el motivo real (sin la contraseña)."""
+
+
+def _motivo_sin_conexion():
+    """Intenta una conexión directa (fuera del pool) para averiguar por qué no hay conexión."""
+    import psycopg
+    from urllib.parse import urlsplit
+    url = _cadena_conexion()
+    estado = _pool.get_stats() if _pool else {}
+    try:
+        with psycopg.connect(url, connect_timeout=10) as c:
+            c.execute("SELECT 1")
+        motivo = "la base responde, pero todas las conexiones del sistema estaban ocupadas"
+    except Exception as e:
+        motivo = f"{type(e).__name__}: {e}".strip()
+        clave = urlsplit(url).password
+        if clave:
+            motivo = motivo.replace(clave, "***")
+    return f"{motivo} | pool: {estado}"
+
+
 def _es_lectura(sql):
     """True si la consulta solo lee (SELECT / WITH), sin contar comentarios del principio."""
     for linea in sql.lstrip().splitlines():
@@ -78,8 +100,12 @@ class _Conexion:
     si algo falla a mitad de camino, nada queda guardado a medias."""
 
     def __init__(self):
+        self._c = None
         self._pool = _obtener_pool()
-        self._c = self._pool.getconn()
+        try:
+            self._c = self._pool.getconn()
+        except PoolTimeout:
+            raise SinConexion(_motivo_sin_conexion()) from None
 
     def _en_transaccion(self):
         return self._c.info.transaction_status != TransactionStatus.IDLE

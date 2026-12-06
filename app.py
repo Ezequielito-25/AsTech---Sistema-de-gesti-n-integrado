@@ -12,7 +12,7 @@ import streamlit as st
 
 from amway import pantalla as amway
 from astech import pantalla as astech
-from comun import auth, avisos, estilo, pantalla_respaldos, tablas, ui, vigia
+from comun import auth, avisos, db, estilo, pantalla_respaldos, tablas, ui, vigia
 from finanzas import pantalla as finanzas
 
 # Hora de Argentina también en la nube (los servidores de Streamlit Cloud usan hora UTC:
@@ -43,7 +43,11 @@ sistema = st.session_state.get("sistema")
 if sistema in SISTEMAS:
     ui.aplicar_color(sistema)
     ui.barra_superior(sistema, al_volver=_volver_al_inicio, al_salir=auth.cerrar_sesion)
-    with vigia.vigilar(f"sistema={sistema} seccion={st.session_state.get(f'{sistema}_seccion')}"):
-        SISTEMAS[sistema]()
+    try:
+        with vigia.vigilar(f"sistema={sistema} seccion={st.session_state.get(f'{sistema}_seccion')}"):
+            SISTEMAS[sistema]()
+    except db.SinConexion as e:
+        # En la nube los errores salen tapados ("redacted"): este se muestra completo para poder arreglarlo
+        st.error(f"No se pudo conectar con la base de datos. Sacale una captura a este mensaje.\n\n`{e}`")
 else:
     ui.pantalla_inicio(al_elegir=_entrar, al_salir=auth.cerrar_sesion, al_respaldos=lambda: _entrar("respaldos"))
