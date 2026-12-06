@@ -71,7 +71,7 @@ def _motivo_sin_conexion():
     url = _cadena_conexion()
     estado = _pool.get_stats() if _pool else {}
     try:
-        with psycopg.connect(url, connect_timeout=10) as c:
+        with psycopg.connect(url, connect_timeout=5) as c:
             c.execute("SELECT 1")
         motivo = "la base responde, pero todas las conexiones del sistema estaban ocupadas"
     except Exception as e:
@@ -99,11 +99,11 @@ class _Conexion:
     (1 ida y vuelta). Las escrituras abren una transacción (BEGIN) y quedan firmes recién con commit():
     si algo falla a mitad de camino, nada queda guardado a medias."""
 
-    def __init__(self):
+    def __init__(self, espera=None):
         self._c = None
         self._pool = _obtener_pool()
         try:
-            self._c = self._pool.getconn()
+            self._c = self._pool.getconn(timeout=espera)
         except PoolTimeout:
             raise SinConexion(_motivo_sin_conexion()) from None
 
@@ -161,8 +161,9 @@ class _Conexion:
             pass
 
 
-def conectar():
-    return _Conexion()
+def conectar(espera=None):
+    """`espera`: segundos máximos para conseguir conexión (por defecto, los del pool)."""
+    return _Conexion(espera)
 
 
 def una_vez(funcion):

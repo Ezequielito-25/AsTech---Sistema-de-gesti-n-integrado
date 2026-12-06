@@ -8,7 +8,9 @@ from datetime import date, timedelta
 
 import streamlit as st
 
-from comun.db import conectar
+import time
+
+from comun.db import SinConexion, conectar
 from comun.formato import dolares, pesos
 
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
@@ -53,10 +55,13 @@ SELECT
 """
 
 
+ESPERA = 6          # segundos máximos esperando la base antes de dejar el inicio sin avisos
+REINTENTAR = 60     # tras una falla, segundos sin volver a intentar
+
 def _consultar(hoy):
     inicio = hoy.replace(day=1)
     fin = (inicio + timedelta(days=32)).replace(day=1) - timedelta(days=1)
-    con = conectar()
+    con = conectar(espera=ESPERA)
     try:
         # Consulta directa (con %(nombre)s): el marcador "?" del envoltorio no sirve para parámetros con nombre
         cur = con._c.execute(_SQL, {"desde_agotados": (hoy - timedelta(days=DIAS_AGOTADOS)).isoformat(),
@@ -147,6 +152,8 @@ def calcular(hoy):
     avisos: el inicio nunca debe dejar de mostrarse por esto."""
     try:
         d = _consultar(hoy)
+    except SinConexion:
+        raise          # no se guarda en memoria: se reintenta más tarde
     except Exception:
         return {}
     resultado = {}
@@ -172,8 +179,19 @@ def ir(destino):
 
 # ------------------------------------------------------------------ dibujo
 def mostrar(sistemas_ui):
-    """Una tarjeta por sistema, debajo de los íconos, en el mismo orden."""
-    avisos = calcular(date.today())
+    """Una tarjeta por sistema, debajo de los íconos, en el mismo orden.
+    Si la base no responde, no traba el inicio: muestra el motivo en chiquito y no reintenta por un minuto."""
+    falla = st.session_state.get("avisos_falla")
+    if falla and time.monotonic() - falla[0] < REINTENTAR:
+        st.caption(f"⚠️ No se pudieron cargar los avisos: {falla[1]}")
+        return
+    try:
+        avisos = calcular(date.today())
+    except SinConexion as e:
+        st.session_state["avisos_falla"] = (time.monotonic(), str(e))
+        st.caption(f"⚠️ No se pudieron cargar los avisos: {e}")
+        return
+    st.session_state.pop("avisos_falla", None)
     if not avisos:
         return
     with st.container(key="inicio_avisos"):

@@ -159,12 +159,15 @@ def pantalla_inicio(al_elegir, al_salir, al_respaldos=None):
                           help=s["subtitulo"])
                 st.markdown(f"<div class='app-sub'>{s['subtitulo']}</div>", unsafe_allow_html=True)
 
-    avisos.mostrar(SISTEMAS_UI)   # lo pendiente de cada sistema, debajo de su ícono
+    lugar_avisos = st.container()   # se llena al final: los botones se ven aunque la base tarde
 
     with st.container(key="inicio_salir", horizontal=True, horizontal_alignment="center"):
         if al_respaldos:
             st.button("🛡️ Respaldos", key="nav_respaldos", on_click=al_respaldos)
         st.button("Cerrar sesión", key="nav_salir_inicio", on_click=al_salir)
+
+    with lugar_avisos:
+        avisos.mostrar(SISTEMAS_UI)   # lo pendiente de cada sistema, debajo de su ícono
 
 
 def encabezado_login():
