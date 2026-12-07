@@ -158,6 +158,10 @@ def _pdf_resumen(anio, mes, r, gastos_df):
 # ---------------------------------------------------------------- PANTALLA MES
 def _pantalla_mes(anio, mes):
     cfg = pdb.obtener_config(anio, mes)
+    # Al guardar se cambia este número: las tablas se vuelven a armar desde la base, así el Estado
+    # (verde, rojo, amarillo) se actualiza con un solo toque de Guardar
+    v = st.session_state.setdefault(f"mes_version_{anio}_{mes}", 0)
+    aviso = st.session_state.pop(f"mes_aviso_{anio}_{mes}", None)
 
     with st.form(f"form_mes_{anio}_{mes}"):
         objetivo = st.text_input("🎯 Mi objetivo del mes", value=cfg["objetivo"] or "")
@@ -174,13 +178,13 @@ def _pantalla_mes(anio, mes):
         st.subheader("Ingresos")
         ing = st.data_editor(
             pdb.listar_df("ingresos", anio, mes), num_rows="dynamic", hide_index=True,
-            key=f"ed_ing_{anio}_{mes}",
+            key=f"ed_ing_{anio}_{mes}_{v}",
             column_config={"concepto": "Concepto", "dia": _col_dia("Día"), "monto": _col_monto()},
         )
         st.subheader("Gastos fijos")
         fij = st.data_editor(
             _con_estado(pdb.listar_df("fijos", anio, mes), "vence_dia", anio, mes), num_rows="dynamic", hide_index=True,
-            key=f"ed_fij_{anio}_{mes}",
+            key=f"ed_fij_{anio}_{mes}_{v}",
             column_order=["pagado", "estado", "concepto", "vence_dia", "monto"],
             column_config={"concepto": "Concepto", "vence_dia": _col_dia("Vence el día"), "monto": _col_monto(),
                            **_cols_pagado()},
@@ -188,7 +192,7 @@ def _pantalla_mes(anio, mes):
         st.subheader("Suscripciones (aparte)")
         sub = st.data_editor(
             _con_estado(pdb.listar_df("suscripciones", anio, mes), "cobra_dia", anio, mes), num_rows="dynamic", hide_index=True,
-            key=f"ed_sub_{anio}_{mes}",
+            key=f"ed_sub_{anio}_{mes}_{v}",
             column_order=["pagado", "estado", "servicio", "cobra_dia", "monto"],
             column_config={"servicio": "Servicio", "cobra_dia": _col_dia("Cobra el día"), "monto": _col_monto(),
                            **_cols_pagado()},
@@ -206,11 +210,15 @@ def _pantalla_mes(anio, mes):
         pdb.reemplazar_tabla("ingresos", anio, mes, ing)
         pdb.reemplazar_tabla("fijos", anio, mes, fij)
         pdb.reemplazar_tabla("suscripciones", anio, mes, sub)
-        if reparto_ok:
-            st.success("Mes guardado.")
-        else:
-            st.warning("Se guardó el mes, pero NO el reparto de lo libre: necesidades + deseos + "
-                       "ahorro extra tienen que sumar 100%. Corregilos y volvé a guardar.")
+        st.session_state[f"mes_aviso_{anio}_{mes}"] = reparto_ok
+        st.session_state[f"mes_version_{anio}_{mes}"] = v + 1
+        st.rerun()
+
+    if aviso is True:
+        st.success("Mes guardado.")
+    elif aviso is False:
+        st.warning("Se guardó el mes, pero NO el reparto de lo libre: necesidades + deseos + "
+                   "ahorro extra tienen que sumar 100%. Corregilos y volvé a guardar.")
 
     if st.button("📋 Copiar fijos y suscripciones del mes anterior", key=f"copiar_{anio}_{mes}"):
         pdb.copiar_recurrentes(anio, mes)
