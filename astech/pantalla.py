@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from astech import datos as db
-from astech import taller
+from astech import caja, dolar, taller
 from astech.importar import render_importador
 from astech.pdf_presupuesto import generar_presupuesto
 from comun import ui
@@ -110,31 +110,51 @@ def _etiquetas_productos(productos):
 # =====================================================================
 def _productos():
     st.title("Productos")
+    dolar.barra()
     render_importador()
+    dolar.actualizar_precios()
 
     with st.form("form_producto", clear_on_submit=True):
         descripcion = st.text_input("Descripción del producto *")
         numero_serie = st.text_input("Número de serie (opcional)")
         c1, c2 = st.columns(2)
-        precio_ars = c1.number_input("Precio en pesos (ARS)", min_value=0.0, step=100.0)
+        precio_ars = c1.number_input("Precio en pesos (ARS)", min_value=0.0, step=100.0,
+                                     help="Si lo dejás en 0 y cargás el precio en dólares, se calcula con el dólar del día")
         precio_usd = c2.number_input("Precio en dólares (USD)", min_value=0.0, step=1.0)
+        c1, c2 = st.columns(2)
+        stock = c1.number_input("Stock (unidades)", min_value=0, step=1, value=None,
+                                placeholder="Vacío = no llevar stock",
+                                help="Dejalo vacío para productos o servicios que no necesitás contar")
+        stock_min = c2.number_input("Avisar cuando queden", min_value=0, step=1, value=1)
         imagen = st.file_uploader("Imagen del producto", type=["png", "jpg", "jpeg", "webp"])
         if st.form_submit_button("Guardar producto", type="primary"):
             if not descripcion.strip():
                 st.error("La descripción es obligatoria.")
             else:
+                aviso_dolar = ""
+                if precio_ars <= 0 and precio_usd > 0:
+                    casa, venta = dolar.dolar_hoy()
+                    if venta:
+                        precio_ars = dolar.precio_en_pesos(precio_usd, venta, float(db.leer_config("dolar_ajuste", 0)),
+                                                           int(db.leer_config("dolar_redondeo", 100)))
+                        aviso_dolar = f" Precio en pesos calculado con el dólar {dolar.CASAS[casa]}: {pesos(precio_ars)}."
                 nombre_img = db.guardar_imagen(imagen)
                 db.agregar_producto(descripcion.strip(), precio_ars, precio_usd, nombre_img,
-                                    numero_serie=numero_serie.strip())
-                st.success("Producto guardado.")
+                                    numero_serie=numero_serie.strip(),
+                                    stock=int(stock) if stock is not None else None, stock_minimo=int(stock_min))
+                st.success(md("Producto guardado." + aviso_dolar))
 
     st.subheader("Catálogo")
     aviso = st.session_state.pop("aviso_producto", None)
     if aviso:
         st.success(aviso)
-    busqueda_p = st.text_input("🔎 Buscar producto", placeholder="Nombre o número de serie",
+    c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+    busqueda_p = c1.text_input("🔎 Buscar producto", placeholder="Nombre o número de serie",
                                key="buscar_producto")
+    solo_bajo = c2.toggle("Solo por agotarse", key="prod_bajo_stock")
     productos = db.buscar_productos(busqueda_p)
+    if solo_bajo:
+        productos = [p for p in productos if db.bajo_stock(p)]
     if not productos:
         if busqueda_p.strip():
             st.info("No encontré productos con esa búsqueda.")
@@ -150,7 +170,9 @@ def _productos():
             f"**{p['descripcion']}**  \n"
             f"Serie: {p['numero_serie'] or 'sin número de serie'}  \n"
             f"{md(pesos(p['precio_ars']))} · {md(dolares(p['precio_usd']))}  \n"
-            f"Cargado el {ver_fecha(p['creado'])}"
+            + (f"{'⚠️ ' if db.bajo_stock(p) else ''}**Stock: {p['stock']}**"
+               + (" (por agotarse)" if db.bajo_stock(p) else "") + "  \n" if p["stock"] is not None else "")
+            + f"Cargado el {ver_fecha(p['creado'])}"
         )
         with col_txt.expander("Ver historial y editar"):
             ventas = ventas_por_producto.get(p["id"], [])
@@ -162,6 +184,16 @@ def _productos():
             else:
                 st.caption("Todavía no se vendió este producto.")
 
+            with st.form(f"form_stock_{p['id']}", clear_on_submit=True):
+                c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
+                ingreso = c1.number_input("📦 Ingresó mercadería (unidades)", min_value=1, step=1, value=1,
+                                          key=f"ing_{p['id']}")
+                if c2.form_submit_button("Sumar al stock", width="stretch"):
+                    db.sumar_stock(p["id"], int(ingreso))
+                    st.session_state["aviso_producto"] = (f"Stock de {p['descripcion']}: "
+                                                          f"{(p['stock'] or 0) + int(ingreso)} unidades.")
+                    st.rerun()
+
             with st.form(f"form_editar_producto_{p['id']}"):
                 st.markdown("**Editar producto**")
                 e_desc = st.text_input("Descripción *", value=p["descripcion"], key=f"pd_{p['id']}")
@@ -172,6 +204,12 @@ def _productos():
                                         value=float(p["precio_ars"]), key=f"par_{p['id']}")
                 e_usd = c2.number_input("Precio USD", min_value=0.0, step=1.0,
                                         value=float(p["precio_usd"]), key=f"pusd_{p['id']}")
+                c1, c2 = st.columns(2)
+                e_stock = c1.number_input("Stock (unidades)", min_value=0, step=1, value=p["stock"],
+                                          placeholder="Vacío = no llevar stock", key=f"pst_{p['id']}")
+                e_min = c2.number_input("Avisar cuando queden", min_value=0, step=1,
+                                        value=int(p["stock_minimo"] if p["stock_minimo"] is not None else 1),
+                                        key=f"pmin_{p['id']}")
                 e_img = st.file_uploader("Cambiar imagen (opcional)",
                                          type=["png", "jpg", "jpeg", "webp"], key=f"pi_{p['id']}")
                 if st.form_submit_button("Guardar cambios del producto", type="primary"):
@@ -180,7 +218,8 @@ def _productos():
                     else:
                         nombre_img = db.guardar_imagen(e_img) if e_img else p["imagen"]
                         db.actualizar_producto(p["id"], e_desc.strip(), e_ars, e_usd,
-                                               e_serie.strip(), nombre_img)
+                                               e_serie.strip(), nombre_img,
+                                               int(e_stock) if e_stock is not None else None, int(e_min))
                         st.success("Producto actualizado.")
 
             st.markdown("**Eliminar producto**")
@@ -326,12 +365,18 @@ def _clientes():
 
             if tipo == "venta":
                 nombres = _etiquetas_productos(db.listar_productos())
-                elegidos = st.multiselect("Productos vendidos", list(nombres.keys()), key=f"op_prod_{v}")
+                def _con_stock(nom):
+                    stock = nombres[nom]["stock"]
+                    return nom if stock is None else f"{nom} · {'sin stock' if stock <= 0 else f'stock {stock}'}"
+                elegidos = st.multiselect("Productos vendidos", list(nombres.keys()), key=f"op_prod_{v}",
+                                          format_func=_con_stock)
                 items = []
                 for nom in elegidos:
                     p = nombres[nom]
                     cant = st.number_input(f"Cantidad de {nom}", min_value=1, value=1, step=1,
                                            key=f"cant_{p['id']}_{v}")
+                    if p["stock"] is not None and cant > p["stock"]:
+                        st.warning(f"Solo hay {p['stock']} en stock de {nom}. Al guardar, el stock queda en 0.")
                     items.append({"producto_id": p["id"], "descripcion": p["descripcion"],
                                   "cantidad": int(cant),
                                   "precio_ars": p["precio_ars"], "precio_usd": p["precio_usd"]})
@@ -351,9 +396,11 @@ def _clientes():
                                             key=f"op_usd_{v}")
 
             st.markdown("**Pago recibido en el momento**")
-            c1, c2 = st.columns(2)
+            c1, c2, c3 = st.columns([1, 1, 1.4])
             pago_ars = c1.number_input("Pagado en ARS", min_value=0.0, step=100.0, key=f"pa_op_{v}")
             pago_usd = c2.number_input("Pagado en USD", min_value=0.0, step=1.0, key=f"pu_op_{v}")
+            medio_op = c3.radio("Medio de pago", list(db.MEDIOS), format_func=db.MEDIOS.get, horizontal=True,
+                                key=f"medio_op_{v}")
 
             if st.button("Guardar operación", type="primary", key=f"op_guardar_{v}"):
                 if tipo == "venta" and not items:
@@ -365,7 +412,7 @@ def _clientes():
                     op_id = db.registrar_operacion(
                         tipo, cliente["id"], fecha, descripcion.strip() or None,
                         total_ars, total_usd, min(pago_ars, total_ars), min(pago_usd, total_usd),
-                        items=items, equipo=datos_equipo if tipo == "reparacion" else None,
+                        items=items, equipo=datos_equipo if tipo == "reparacion" else None, medio=medio_op,
                     )
                     saldo_ars = total_ars - min(pago_ars, total_ars)
                     saldo_usd = total_usd - min(pago_usd, total_usd)
@@ -418,12 +465,14 @@ def _clientes():
                 c1, c2 = st.columns(2)
                 p_ars = c1.number_input("Pago en ARS", min_value=0.0, step=100.0, key="pa_pago")
                 p_usd = c2.number_input("Pago en USD", min_value=0.0, step=1.0, key="pu_pago")
+                medio_pago = st.radio("Medio de pago", list(db.MEDIOS), format_func=db.MEDIOS.get, horizontal=True,
+                                      key="medio_pago")
                 registrar = st.form_submit_button("Registrar pago", type="primary")
             if registrar:
                 if p_ars <= 0 and p_usd <= 0:
                     st.error("Ingresá un monto en pesos o en dólares.")
                 else:
-                    ap_ars, ap_usd = db.registrar_pago(int(op.id), p_ars, p_usd)
+                    ap_ars, ap_usd = db.registrar_pago(int(op.id), p_ars, p_usd, medio_pago)
                     sobra_ars, sobra_usd = p_ars - ap_ars, p_usd - ap_usd
                     vuelto = ""
                     if sobra_ars > 0.005 or sobra_usd > 0.005:
@@ -566,6 +615,7 @@ SECCIONES = {
     "📦 Productos": _productos,
     "👤 Clientes y operaciones": _clientes,
     "🔧 Taller": taller.render,
+    "💰 Caja": caja.render,
     "📊 Estadísticas": _estadisticas,
     "🧾 Presupuestos": _presupuestos,
 }

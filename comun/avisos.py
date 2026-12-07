@@ -49,6 +49,10 @@ SELECT
   (SELECT COUNT(*) FROM operaciones WHERE tipo = 'venta' AND fecha >= %(inicio_mes)s)       AS at_ventas_mes,
   (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND fecha >= %(inicio_mes)s)  AS at_reparaciones_mes,
   (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado = 'listo')         AS at_listos,
+  (SELECT ARRAY(SELECT descripcion FROM productos WHERE stock IS NOT NULL AND stock <= stock_minimo
+                ORDER BY stock, lower(descripcion)))                                          AS at_bajo_stock,
+  (SELECT COALESCE(SUM(ars), 0) FROM pagos WHERE fecha = %(hoy)s)                          AS at_caja_hoy_ars,
+  (SELECT COUNT(*) FROM pagos WHERE fecha = %(hoy)s)                                       AS at_cobros_hoy,
   (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado = 'listo'
      AND COALESCE(estado_desde, fecha) < %(hace_demora)s)                                    AS at_listos_viejos,
   (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado IS NOT NULL
@@ -93,6 +97,7 @@ def _consultar(hoy):
         cur = con._c.execute(_SQL, {"desde_agotados": (hoy - timedelta(days=DIAS_AGOTADOS)).isoformat(),
                                     "inicio_mes": inicio.isoformat(), "fin_mes": fin.isoformat(),
                                     "anio": hoy.year, "mes": hoy.month,
+                                    "hoy": hoy.isoformat(),
                                     "hace_demora": (hoy - timedelta(days=DIAS_DEMORA_TALLER)).isoformat(),
                                     "anio_ant": inicio_ant.year, "mes_ant": inicio_ant.month,
                                     **recompra.parametros(hoy)})
@@ -163,6 +168,15 @@ def _avisos_astech(d):
                             + ([dolares(d["at_deuda_usd"])] if d["at_deuda_usd"] > 0.005 else []))
         avisos.append(_aviso(f"{_plural(d['at_deudores'], 'cliente te debe', 'clientes te deben')} {montos}",
                              {"sistema": "astech", "astech_seccion": "📊 Estadísticas"}, "alerta"))
+    bajos = d["at_bajo_stock"] or []
+    if bajos:
+        nombres = ", ".join(bajos[:2]) + (f" y {len(bajos) - 2} más" if len(bajos) > 2 else "")
+        avisos.append(_aviso(f"Por agotarse: {nombres}", {"sistema": "astech", "astech_seccion": "📦 Productos",
+                                                           "prod_bajo_stock": True}))
+    if d["at_cobros_hoy"]:
+        avisos.append(_aviso(f"Hoy cobraste {pesos(d['at_caja_hoy_ars'])}",
+                             {"sistema": "astech", "astech_seccion": "💰 Caja"}, "ok",
+                             _plural(d["at_cobros_hoy"], "cobro", "cobros")))
     v, r = d["at_ventas_mes"], d["at_reparaciones_mes"]
     hechos = ([_plural(v, "venta", "ventas")] if v else []) + ([_plural(r, "reparación", "reparaciones")] if r else [])
     if hechos:
