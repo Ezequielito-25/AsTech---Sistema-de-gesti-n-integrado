@@ -32,16 +32,44 @@ def _col_monto(label="Monto ($)"):
     return st.column_config.NumberColumn(label, min_value=0, step=100, format="localized")
 
 
-VERDE_PAGADO = "background-color: #D4F5DD; color: #1B6E35; font-weight: 600"
+ESTILO_ESTADO = {
+    "pagado": "background-color: #D4F5DD; color: #1B6E35; font-weight: 600",
+    "vencido": "background-color: #FFE0E0; color: #A32020; font-weight: 600",
+    "proximo": "background-color: #FFF1CC; color: #8A5A00; font-weight: 600",
+    "pendiente": "",
+}
+DIAS_PROXIMO = 3     # "vence en N días" se marca en amarillo desde estos días antes
 
 
-def _con_estado(df):
-    """Agrega la columna Estado (solo lectura), pintada de verde cuando el gasto ya se pagó.
+def _estado(pagado, dia, anio, mes, hoy):
+    """(clave, texto) del estado de un gasto fijo o suscripción."""
+    if pagado:
+        return "pagado", "✅ Pagado"
+    if (anio, mes) < (hoy.year, hoy.month):
+        # Meses pasados: sin color (el check es nuevo, los meses viejos nunca se marcaron)
+        return "pendiente", "Sin marcar"
+    if dia is None or pd.isna(dia):
+        return "pendiente", "⏳ Pendiente"
+    if (anio, mes) > (hoy.year, hoy.month):
+        return "pendiente", "⏳ Pendiente"
+    faltan = int(dia) - hoy.day
+    if faltan < 0:
+        return "vencido", "🔴 Vencido"
+    if faltan == 0:
+        return "proximo", "⚠️ Vence hoy"
+    if faltan <= DIAS_PROXIMO:
+        return "proximo", "⚠️ Vence mañana" if faltan == 1 else f"⚠️ Vence en {faltan} días"
+    return "pendiente", "⏳ Pendiente"
+
+
+def _con_estado(df, col_dia, anio, mes, hoy=None):
+    """Agrega la columna Estado (solo lectura): verde si ya se pagó, rojo si venció, amarillo si vence pronto.
     Streamlit solo pinta las columnas que no se editan, por eso el check va aparte."""
+    hoy = hoy or date.today()
     df = df.copy()
-    df["estado"] = df["pagado"].map(lambda p: "✅ Pagado" if p else "⏳ Pendiente")
-    return df.style.apply(
-        lambda col: [VERDE_PAGADO if p else "" for p in df["pagado"]], subset=["estado"])
+    estados = [_estado(p, d, anio, mes, hoy) for p, d in zip(df["pagado"], df[col_dia])]
+    df["estado"] = [texto for _, texto in estados]
+    return df.style.apply(lambda col: [ESTILO_ESTADO[clave] for clave, _ in estados], subset=["estado"])
 
 
 def _cols_pagado():
@@ -151,7 +179,7 @@ def _pantalla_mes(anio, mes):
         )
         st.subheader("Gastos fijos")
         fij = st.data_editor(
-            _con_estado(pdb.listar_df("fijos", anio, mes)), num_rows="dynamic", hide_index=True,
+            _con_estado(pdb.listar_df("fijos", anio, mes), "vence_dia", anio, mes), num_rows="dynamic", hide_index=True,
             key=f"ed_fij_{anio}_{mes}",
             column_order=["pagado", "estado", "concepto", "vence_dia", "monto"],
             column_config={"concepto": "Concepto", "vence_dia": _col_dia("Vence el día"), "monto": _col_monto(),
@@ -159,7 +187,7 @@ def _pantalla_mes(anio, mes):
         )
         st.subheader("Suscripciones (aparte)")
         sub = st.data_editor(
-            _con_estado(pdb.listar_df("suscripciones", anio, mes)), num_rows="dynamic", hide_index=True,
+            _con_estado(pdb.listar_df("suscripciones", anio, mes), "cobra_dia", anio, mes), num_rows="dynamic", hide_index=True,
             key=f"ed_sub_{anio}_{mes}",
             column_order=["pagado", "estado", "servicio", "cobra_dia", "monto"],
             column_config={"servicio": "Servicio", "cobra_dia": _col_dia("Cobra el día"), "monto": _col_monto(),

@@ -16,6 +16,7 @@ from comun.formato import dolares, pesos
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
          "septiembre", "octubre", "noviembre", "diciembre"]
 DIAS_AGOTADOS = 60          # productos vendidos en los últimos 60 días que se quedaron sin stock
+DIAS_AVISO_VENCE = 3        # gastos fijos y suscripciones sin pagar que vencen dentro de estos días
 
 _SQL = """
 SELECT
@@ -49,6 +50,17 @@ SELECT
   (SELECT COALESCE(SUM(monto), 0) FROM pres_fijos WHERE anio = %(anio)s AND mes = %(mes)s)    AS fi_fijos,
   (SELECT COALESCE(SUM(monto), 0) FROM pres_suscripciones
      WHERE anio = %(anio)s AND mes = %(mes)s)                                                  AS fi_subs,
+  (SELECT COALESCE(json_agg(v ORDER BY v.dia NULLS LAST, v.concepto), '[]'::json) FROM
+     (SELECT concepto, vence_dia AS dia, monto FROM pres_fijos
+        WHERE anio = %(anio)s AND mes = %(mes)s AND NOT pagado
+      UNION ALL
+      SELECT servicio, cobra_dia, monto FROM pres_suscripciones
+        WHERE anio = %(anio)s AND mes = %(mes)s AND NOT pagado) v)                            AS fi_sin_pagar,
+  (SELECT COUNT(*) FROM pres_fijos WHERE anio = %(anio)s AND mes = %(mes)s)
+   + (SELECT COUNT(*) FROM pres_suscripciones WHERE anio = %(anio)s AND mes = %(mes)s)       AS fi_recurrentes,
+  (SELECT COUNT(*) FROM pres_fijos WHERE anio = %(anio_ant)s AND mes = %(mes_ant)s)
+   + (SELECT COUNT(*) FROM pres_suscripciones
+        WHERE anio = %(anio_ant)s AND mes = %(mes_ant)s)                                       AS fi_recurrentes_ant,
   (SELECT json_object_agg(categoria, total) FROM
      (SELECT categoria, SUM(monto) AS total FROM pres_gastos
       WHERE fecha BETWEEN %(inicio_mes)s AND %(fin_mes)s GROUP BY categoria) g)               AS fi_gastado
@@ -61,12 +73,14 @@ REINTENTAR = 60     # tras una falla, segundos sin volver a intentar
 def _consultar(hoy):
     inicio = hoy.replace(day=1)
     fin = (inicio + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    inicio_ant = (inicio - timedelta(days=1)).replace(day=1)
     con = conectar(espera=ESPERA)
     try:
         # Consulta directa (con %(nombre)s): el marcador "?" del envoltorio no sirve para parámetros con nombre
         cur = con._c.execute(_SQL, {"desde_agotados": (hoy - timedelta(days=DIAS_AGOTADOS)).isoformat(),
                                     "inicio_mes": inicio.isoformat(), "fin_mes": fin.isoformat(),
-                                    "anio": hoy.year, "mes": hoy.month})
+                                    "anio": hoy.year, "mes": hoy.month,
+                                    "anio_ant": inicio_ant.year, "mes_ant": inicio_ant.month})
         return dict(cur.fetchone())
     finally:
         con.close()
@@ -120,10 +134,47 @@ def _avisos_astech(d):
     return avisos
 
 
+def _avisos_vencimientos(d, hoy, ir):
+    """Gastos fijos y suscripciones del mes sin pagar: los vencidos y los que vencen en los próximos días."""
+    ir_mes = {**ir, "fin_pestana": "🗓️ Mes"}
+    if not d["fi_recurrentes"]:
+        if d["fi_recurrentes_ant"]:
+            return [_aviso("Todavía no copiaste los fijos y suscripciones del mes pasado", ir_mes, "alerta",
+                           "Tocá «Copiar fijos y suscripciones del mes anterior»")]
+        return []
+    vencidos, proximos = [], []
+    for v in d["fi_sin_pagar"] or []:
+        if v["dia"] is None:
+            continue
+        faltan = int(v["dia"]) - hoy.day
+        if faltan < 0:
+            vencidos.append(v)
+        elif faltan <= DIAS_AVISO_VENCE:
+            proximos.append((faltan, v))
+    avisos = []
+    if vencidos:
+        nombres = ", ".join(v["concepto"] for v in vencidos[:2]) + (
+            f" y {len(vencidos) - 2} más" if len(vencidos) > 2 else "")
+        total = sum(float(v["monto"] or 0) for v in vencidos)
+        avisos.append(_aviso(f"Vencido sin marcar pagado: {nombres}", ir_mes, "alerta",
+                             f"{pesos(total)} · si ya lo pagaste, marcalo como pagado"))
+    for faltan, v in proximos[:3]:
+        cuando = "hoy" if faltan == 0 else "mañana" if faltan == 1 else f"en {faltan} días"
+        avisos.append(_aviso(f"{v['concepto']} vence {cuando}", ir_mes, "alerta" if faltan <= 1 else "normal",
+                             f"{pesos(float(v['monto'] or 0))} · todavía sin pagar"))
+    if len(proximos) > 3:
+        avisos.append(_aviso(f"Y {len(proximos) - 3} vencimientos más esta semana", ir_mes))
+    return avisos
+
+
 def _avisos_finanzas(d, hoy):
+    ir = {"sistema": "finanzas", "pm_anio": hoy.year, "pm_mes": hoy.month}
+    return _avisos_vencimientos(d, hoy, ir) + _avisos_presupuesto(d, hoy, ir)
+
+
+def _avisos_presupuesto(d, hoy, ir):
     from finanzas import datos as pdb      # acá adentro: así el inicio no depende de cargar Finanzas antes
     mes = MESES[hoy.month - 1]
-    ir = {"sistema": "finanzas", "pm_anio": hoy.year, "pm_mes": hoy.month}
     if d["fi_ingresos"] <= 0:
         return [_aviso(f"Todavía no cargaste los ingresos de {mes}", {**ir, "fin_pestana": "🗓️ Mes"}, "alerta")]
     cfg = d["fi_config"] or {"anio": hoy.year, "mes": hoy.month, **pdb.CONFIG_POR_DEFECTO}
