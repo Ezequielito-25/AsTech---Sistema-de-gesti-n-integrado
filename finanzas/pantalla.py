@@ -32,6 +32,23 @@ def _col_monto(label="Monto ($)"):
     return st.column_config.NumberColumn(label, min_value=0, step=100, format="localized")
 
 
+VERDE_PAGADO = "background-color: #D4F5DD; color: #1B6E35; font-weight: 600"
+
+
+def _con_estado(df):
+    """Agrega la columna Estado (solo lectura), pintada de verde cuando el gasto ya se pagó.
+    Streamlit solo pinta las columnas que no se editan, por eso el check va aparte."""
+    df = df.copy()
+    df["estado"] = df["pagado"].map(lambda p: "✅ Pagado" if p else "⏳ Pendiente")
+    return df.style.apply(
+        lambda col: [VERDE_PAGADO if p else "" for p in df["pagado"]], subset=["estado"])
+
+
+def _cols_pagado():
+    return {"pagado": st.column_config.CheckboxColumn("Pagado", default=False),
+            "estado": st.column_config.TextColumn("Estado", disabled=True)}
+
+
 def _barra(gastado, presupuesto, etiqueta, es_meta=False):
     ratio = gastado / presupuesto if presupuesto > 0 else 0.0
     st.progress(min(ratio, 1.0), text=md(f"{etiqueta}: {_money(gastado)} de {_money(presupuesto)} ({ratio:.0%})"))
@@ -134,15 +151,19 @@ def _pantalla_mes(anio, mes):
         )
         st.subheader("Gastos fijos")
         fij = st.data_editor(
-            pdb.listar_df("fijos", anio, mes), num_rows="dynamic", hide_index=True,
+            _con_estado(pdb.listar_df("fijos", anio, mes)), num_rows="dynamic", hide_index=True,
             key=f"ed_fij_{anio}_{mes}",
-            column_config={"concepto": "Concepto", "vence_dia": _col_dia("Vence el día"), "monto": _col_monto()},
+            column_order=["pagado", "estado", "concepto", "vence_dia", "monto"],
+            column_config={"concepto": "Concepto", "vence_dia": _col_dia("Vence el día"), "monto": _col_monto(),
+                           **_cols_pagado()},
         )
         st.subheader("Suscripciones (aparte)")
         sub = st.data_editor(
-            pdb.listar_df("suscripciones", anio, mes), num_rows="dynamic", hide_index=True,
+            _con_estado(pdb.listar_df("suscripciones", anio, mes)), num_rows="dynamic", hide_index=True,
             key=f"ed_sub_{anio}_{mes}",
-            column_config={"servicio": "Servicio", "cobra_dia": _col_dia("Cobra el día"), "monto": _col_monto()},
+            column_order=["pagado", "estado", "servicio", "cobra_dia", "monto"],
+            column_config={"servicio": "Servicio", "cobra_dia": _col_dia("Cobra el día"), "monto": _col_monto(),
+                           **_cols_pagado()},
         )
         guardar = st.form_submit_button("💾 Guardar mes", type="primary")
 

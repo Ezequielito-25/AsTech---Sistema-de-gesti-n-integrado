@@ -11,8 +11,8 @@ CATEGORIAS = ["Necesidad", "Deseo", "Ahorro"]
 # nombre lógico -> (tabla real, columnas sin id, anio ni mes)
 TABLAS = {
     "ingresos": ("pres_ingresos", ["concepto", "dia", "monto"]),
-    "fijos": ("pres_fijos", ["concepto", "vence_dia", "monto"]),
-    "suscripciones": ("pres_suscripciones", ["servicio", "cobra_dia", "monto"]),
+    "fijos": ("pres_fijos", ["concepto", "vence_dia", "monto", "pagado"]),
+    "suscripciones": ("pres_suscripciones", ["servicio", "cobra_dia", "monto", "pagado"]),
 }
 
 
@@ -63,6 +63,9 @@ def crear_tablas():
             categoria TEXT NOT NULL CHECK (categoria IN ('Necesidad', 'Deseo', 'Ahorro')),
             monto DOUBLE PRECISION NOT NULL DEFAULT 0
         );
+        -- Check de "ya lo pagué" en fijos y suscripciones (cada mes arranca sin pagar)
+        ALTER TABLE pres_fijos ADD COLUMN IF NOT EXISTS pagado BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE pres_suscripciones ADD COLUMN IF NOT EXISTS pagado BOOLEAN NOT NULL DEFAULT FALSE;
     """)
     con.commit()
     con.close()
@@ -110,7 +113,10 @@ def listar_df(tabla, anio, mes):
         (anio, mes),
     ).fetchall()
     con.close()
-    return pd.DataFrame([tuple(f[c] for c in cols) for f in filas], columns=cols)
+    df = pd.DataFrame([tuple(f[c] for c in cols) for f in filas], columns=cols)
+    if "pagado" in cols:
+        df["pagado"] = df["pagado"].fillna(False).astype(bool)
+    return df
 
 
 def reemplazar_tabla(tabla, anio, mes, df):
@@ -125,7 +131,9 @@ def reemplazar_tabla(tabla, anio, mes, df):
         valores = [str(nombre).strip()]
         for c in cols[1:]:
             v = fila[c]
-            if pd.isna(v):
+            if c == "pagado":
+                valores.append(False if pd.isna(v) else bool(v))
+            elif pd.isna(v):
                 valores.append(None)
             else:
                 valores.append(float(v) if c == "monto" else int(v))
@@ -146,7 +154,7 @@ def copiar_recurrentes(anio, mes):
         ya = con.execute(f"SELECT COUNT(*) AS n FROM {sql_tabla} WHERE anio = ? AND mes = ?", (anio, mes)).fetchone()["n"]
         if ya:
             continue
-        lista = ", ".join(cols)
+        lista = ", ".join(c for c in cols if c != "pagado")   # el mes nuevo arranca sin pagar
         con.execute(
             f"INSERT INTO {sql_tabla} (anio, mes, {lista}) SELECT ?, ?, {lista} FROM {sql_tabla} WHERE anio = ? AND mes = ?",
             (anio, mes, pa, pm),
