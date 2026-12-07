@@ -68,9 +68,9 @@ SELECT
       UNION ALL
       SELECT servicio, cobra_dia, monto FROM pres_suscripciones
         WHERE anio = %(anio)s AND mes = %(mes)s AND NOT pagado) v)                            AS fi_sin_pagar,
-  (SELECT COUNT(*) FROM pres_fijos WHERE anio = %(anio)s AND mes = %(mes)s)
+  (SELECT COUNT(*) FROM pres_fijos WHERE anio = %(anio)s AND mes = %(mes)s AND cuota_id IS NULL)
    + (SELECT COUNT(*) FROM pres_suscripciones WHERE anio = %(anio)s AND mes = %(mes)s)       AS fi_recurrentes,
-  (SELECT COUNT(*) FROM pres_fijos WHERE anio = %(anio_ant)s AND mes = %(mes_ant)s)
+  (SELECT COUNT(*) FROM pres_fijos WHERE anio = %(anio_ant)s AND mes = %(mes_ant)s AND cuota_id IS NULL)
    + (SELECT COUNT(*) FROM pres_suscripciones
         WHERE anio = %(anio_ant)s AND mes = %(mes_ant)s)                                       AS fi_recurrentes_ant,
   (SELECT json_object_agg(categoria, total) FROM
@@ -174,11 +174,10 @@ def _avisos_astech(d):
 def _avisos_vencimientos(d, hoy, ir):
     """Gastos fijos y suscripciones del mes sin pagar: los vencidos y los que vencen en los próximos días."""
     ir_mes = {**ir, "fin_pestana": "🗓️ Mes"}
-    if not d["fi_recurrentes"]:
-        if d["fi_recurrentes_ant"]:
-            return [_aviso("Todavía no copiaste los fijos y suscripciones del mes pasado", ir_mes, "alerta",
-                           "Tocá «Copiar fijos y suscripciones del mes anterior»")]
-        return []
+    avisos = []
+    if not d["fi_recurrentes"] and d["fi_recurrentes_ant"]:
+        avisos.append(_aviso("Todavía no copiaste los fijos y suscripciones del mes pasado", ir_mes, "alerta",
+                             "Tocá «Copiar fijos y suscripciones del mes anterior»"))
     vencidos, proximos = [], []
     for v in d["fi_sin_pagar"] or []:
         if v["dia"] is None:
@@ -188,7 +187,6 @@ def _avisos_vencimientos(d, hoy, ir):
             vencidos.append(v)
         elif faltan <= DIAS_AVISO_VENCE:
             proximos.append((faltan, v))
-    avisos = []
     if vencidos:
         nombres = ", ".join(v["concepto"] for v in vencidos[:2]) + (
             f" y {len(vencidos) - 2} más" if len(vencidos) > 2 else "")

@@ -11,6 +11,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from comun.formato import fecha as ver_fecha
 from comun.formato import md, pesos
 from finanzas import datos as pdb
 
@@ -337,6 +338,122 @@ def _pantalla_anio(anio):
     st.bar_chart(df.set_index("Mes")[["Me quedó"]].fillna(0))
 
 
+# ---------------------------------------------------------------- CUOTAS
+def _pantalla_cuotas(anio, mes):
+    aviso = st.session_state.pop("cuotas_aviso", None)
+    if aviso:
+        st.success(md(aviso))
+    st.caption("Cargá una compra en cuotas una sola vez: cada cuota aparece sola en Gastos fijos del mes que le "
+               "toca, con su check de pagado y su aviso de vencimiento.")
+    with st.form("form_cuotas", clear_on_submit=True):
+        desc = st.text_input("¿Qué compraste?", placeholder="Ej: Heladera (Visa)")
+        c1, c2, c3 = st.columns(3)
+        monto = c1.number_input("Monto de cada cuota ($)", min_value=0.0, step=1000.0)
+        cuotas = c2.number_input("Cantidad de cuotas", min_value=1, max_value=60, value=6, step=1)
+        dia = c3.number_input("Vence el día", min_value=1, max_value=31, value=10, step=1)
+        c1, c2 = st.columns(2)
+        p_anio = c1.number_input("Primera cuota: año", min_value=2020, max_value=2100, value=anio, step=1)
+        p_mes = c2.selectbox("Primera cuota: mes", list(range(1, 13)), index=mes - 1,
+                             format_func=lambda m: MESES[m - 1])
+        if monto and cuotas:
+            st.caption(md(f"Total de la compra: {_money(monto * cuotas)}"))
+        agregar = st.form_submit_button("➕ Agregar compra en cuotas", type="primary")
+    if agregar:
+        if not desc.strip() or monto <= 0:
+            st.error("Completá qué compraste y el monto de cada cuota.")
+        else:
+            pdb.agregar_compra_en_cuotas(desc.strip(), float(monto), int(cuotas), int(p_anio), int(p_mes), int(dia))
+            ultima = pdb._sumar_meses(int(p_anio), int(p_mes), int(cuotas) - 1)
+            st.session_state["cuotas_aviso"] = (
+                f"Listo: {int(cuotas)} cuotas de {_money(monto)}, de {MESES[int(p_mes) - 1]} {int(p_anio)} "
+                f"a {MESES[ultima[1] - 1]} {ultima[0]}.")
+            # Las tablas del mes se vuelven a armar con las cuotas nuevas
+            st.session_state[f"mes_version_{anio}_{mes}"] = st.session_state.get(f"mes_version_{anio}_{mes}", 0) + 1
+            st.rerun()
+
+    compras = pdb.listar_compras_en_cuotas()
+    if not compras:
+        st.info("Todavía no cargaste compras en cuotas.")
+        return
+    activas = [c for c in compras if c["cuotas_sin_pagar"]]
+    st.metric("Te falta pagar en cuotas", _money(sum(c["resta"] for c in activas)),
+              help="Suma de las cuotas que todavía no marcaste como pagadas")
+    for c in compras:
+        pagadas = c["cuotas"] - c["cuotas_sin_pagar"]
+        ultima_a, ultima_m = divmod(int(c["ultima"]) - 1, 12) if c["ultima"] else (c["primer_anio"], c["primer_mes"] - 1)
+        with st.container(border=True):
+            c1, c2 = st.columns([3, 1], vertical_alignment="center")
+            c1.markdown(md(f"**{c['descripcion']}** · {c['cuotas']} cuotas de {_money(c['monto_cuota'])}"))
+            c1.progress(pagadas / c["cuotas"],
+                        text=md(f"{pagadas} de {c['cuotas']} pagadas · falta {_money(c['resta'])} · "
+                                f"termina en {MESES[ultima_m]} {ultima_a}"))
+            if c2.button("🗑️ Eliminar", key=f"cuota_del_{c['id']}",
+                         help="Borra las cuotas que todavía no pagaste. Las pagadas quedan en su mes."):
+                pdb.eliminar_compra_en_cuotas(c["id"])
+                st.session_state["cuotas_aviso"] = f"Se eliminó {c['descripcion']}."
+                st.session_state[f"mes_version_{anio}_{mes}"] = st.session_state.get(f"mes_version_{anio}_{mes}", 0) + 1
+                st.rerun()
+
+
+# ---------------------------------------------------------------- METAS DE AHORRO
+def _pantalla_metas():
+    aviso = st.session_state.pop("metas_aviso", None)
+    if aviso:
+        st.success(md(aviso))
+    metas = pdb.listar_metas()
+    if not metas:
+        st.info("Todavía no tenés metas. Creá una abajo, por ejemplo: Vacaciones, $1.500.000 para marzo.")
+    hoy = date.today()
+    for m in metas:
+        with st.container(border=True):
+            ratio = m["ahorrado"] / m["objetivo"] if m["objetivo"] else 0
+            limite = f" · para {ver_fecha(m['fecha_limite'])}" if m["fecha_limite"] else ""
+            st.markdown(md(f"**🎯 {m['nombre']}** · {_money(m['ahorrado'])} de {_money(m['objetivo'])}{limite}"))
+            st.progress(min(ratio, 1.0), text=f"{ratio:.0%}")
+            if ratio >= 1:
+                st.success("¡Meta cumplida! 🎉")
+            else:
+                plan = pdb.por_mes_para_meta(m, hoy)
+                if plan:
+                    por_mes, meses = plan
+                    if meses <= 0:
+                        st.warning(md(f"Llegó la fecha y faltan {_money(m['objetivo'] - m['ahorrado'])}."))
+                    else:
+                        st.caption(md(f"Para llegar tenés que ahorrar {_money(por_mes)} por mes "
+                                      f"({meses} {'mes' if meses == 1 else 'meses'})."))
+            c1, c2, c3, c4 = st.columns([2, 1, 1, 1], vertical_alignment="bottom")
+            monto = c1.number_input("Monto", min_value=0.0, step=1000.0, key=f"meta_monto_{m['id']}")
+            if c2.button("➕ Sumar", key=f"meta_sumar_{m['id']}", width="stretch") and monto > 0:
+                pdb.sumar_a_meta(m["id"], monto)
+                st.session_state["metas_aviso"] = f"Sumaste {_money(monto)} a {m['nombre']}."
+                st.rerun()
+            if c3.button("➖ Sacar", key=f"meta_sacar_{m['id']}", width="stretch") and monto > 0:
+                pdb.sumar_a_meta(m["id"], -monto)
+                st.session_state["metas_aviso"] = f"Sacaste {_money(monto)} de {m['nombre']}."
+                st.rerun()
+            if c4.button("🗑️", key=f"meta_del_{m['id']}", help="Eliminar la meta", width="stretch"):
+                pdb.eliminar_meta(m["id"])
+                st.session_state["metas_aviso"] = f"Se eliminó la meta {m['nombre']}."
+                st.rerun()
+
+    with st.expander("➕ Nueva meta", expanded=not metas):
+        with st.form("form_meta", clear_on_submit=True):
+            nombre = st.text_input("Nombre", placeholder="Ej: Vacaciones")
+            c1, c2, c3 = st.columns(3)
+            objetivo = c1.number_input("¿Cuánto querés juntar? ($)", min_value=0.0, step=10000.0)
+            ya = c2.number_input("¿Cuánto tenés ya? ($)", min_value=0.0, step=10000.0)
+            con_fecha = c3.checkbox("Tiene fecha límite", value=True)
+            limite = st.date_input("Fecha límite", value=date(hoy.year + (hoy.month > 9), (hoy.month + 2) % 12 + 1, 1),
+                                   format="DD/MM/YYYY")
+            if st.form_submit_button("Crear meta", type="primary"):
+                if not nombre.strip() or objetivo <= 0:
+                    st.error("Poné un nombre y cuánto querés juntar.")
+                else:
+                    pdb.agregar_meta(nombre.strip(), float(objetivo), limite if con_fecha else None, float(ya))
+                    st.session_state["metas_aviso"] = f"Meta creada: {nombre.strip()}."
+                    st.rerun()
+
+
 # ---------------------------------------------------------------- PUNTO DE ENTRADA
 def render():
     """Punto de entrada del sistema Finanzas personales (se llama desde el panel principal)."""
@@ -349,11 +466,15 @@ def render():
     mes = c2.selectbox("Mes", list(range(1, 13)), index=hoy.month - 1,
                        format_func=lambda m: MESES[m - 1], key="pm_mes")
 
-    tab_mes, tab_dia, tab_anio = st.tabs(["🗓️ Mes", "💸 Día a día", "📈 Año"], key="fin_pestana",
-                                         on_change="rerun")
+    tab_mes, tab_dia, tab_cuotas, tab_metas, tab_anio = st.tabs(
+        ["🗓️ Mes", "💸 Día a día", "💳 Cuotas", "🎯 Metas", "📈 Año"], key="fin_pestana", on_change="rerun")
     with tab_mes:
         _pantalla_mes(anio, mes)
     with tab_dia:
         _pantalla_dia(anio, mes)
+    with tab_cuotas:
+        _pantalla_cuotas(anio, mes)
+    with tab_metas:
+        _pantalla_metas()
     with tab_anio:
         _pantalla_anio(anio)
