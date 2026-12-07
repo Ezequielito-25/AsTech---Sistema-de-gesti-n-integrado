@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from amway import datos as adb
-from amway import manual_pantalla, pedidos
+from amway import manual_pantalla, pedidos, recompra
 from comun import ui
 from comun.formato import md, numero, pesos
 from comun.formato import fecha as ver_fecha
@@ -436,7 +436,10 @@ def render():
     elif seccion == "📅 Ventas del mes":
         _ventas_del_mes()
     elif seccion == "👥 Clientes":
-        t1, t2 = st.tabs(["👤 Fichas de clientes", "🔎 Compras por persona"])
+        t0, t1, t2 = st.tabs(["🔁 Para volver a ofrecer", "👤 Fichas de clientes", "🔎 Compras por persona"],
+                             key="cli_pestana", on_change="rerun")
+        with t0:
+            recompra.render()
         with t1:
             pedidos.fichas_clientes()
         with t2:

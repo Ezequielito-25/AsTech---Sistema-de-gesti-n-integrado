@@ -10,6 +10,7 @@ import streamlit as st
 
 import time
 
+from amway import recompra
 from comun.db import SinConexion, conectar
 from comun.formato import dolares, pesos
 
@@ -38,6 +39,8 @@ SELECT
        AND COALESCE((SELECT SUM(m.cantidad) FROM amway_movimientos m WHERE m.producto_id = pr.id), 0) <= 0
        AND NOT EXISTS (SELECT 1 FROM amway_pedido_items i WHERE i.producto_id = pr.id AND i.a_comprar > 0)
      ORDER BY lower(pr.nombre)))                                                            AS aw_agotados,
+  (SELECT COALESCE(json_agg(r), '[]'::json) FROM ({recompra_lineas}) r)                     AS aw_recompra_lineas,
+  (SELECT COALESCE(json_agg(r), '[]'::json) FROM ({recompra_contactados}) r)                AS aw_recontactos,
   -- ASTECH ------------------------------------------------------------------------------------
   (SELECT COALESCE(SUM(GREATEST(monto_ars - pagado_ars, 0)), 0) FROM operaciones)            AS at_deuda_ars,
   (SELECT COALESCE(SUM(GREATEST(monto_usd - pagado_usd, 0)), 0) FROM operaciones)            AS at_deuda_usd,
@@ -73,7 +76,7 @@ SELECT
   (SELECT json_object_agg(categoria, total) FROM
      (SELECT categoria, SUM(monto) AS total FROM pres_gastos
       WHERE fecha BETWEEN %(inicio_mes)s AND %(fin_mes)s GROUP BY categoria) g)               AS fi_gastado
-"""
+""".replace("{recompra_lineas}", recompra.SQL_LINEAS).replace("{recompra_contactados}", recompra.SQL_CONTACTADOS)
 
 
 ESPERA = 6          # segundos máximos esperando la base antes de dejar el inicio sin avisos
@@ -83,6 +86,7 @@ def _consultar(hoy):
     inicio = hoy.replace(day=1)
     fin = (inicio + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     inicio_ant = (inicio - timedelta(days=1)).replace(day=1)
+    recompra.crear_tablas()       # la consulta usa sus columnas: tienen que existir (se hace una sola vez)
     con = conectar(espera=ESPERA)
     try:
         # Consulta directa (con %(nombre)s): el marcador "?" del envoltorio no sirve para parámetros con nombre
@@ -90,7 +94,8 @@ def _consultar(hoy):
                                     "inicio_mes": inicio.isoformat(), "fin_mes": fin.isoformat(),
                                     "anio": hoy.year, "mes": hoy.month,
                                     "hace_demora": (hoy - timedelta(days=DIAS_DEMORA_TALLER)).isoformat(),
-                                    "anio_ant": inicio_ant.year, "mes_ant": inicio_ant.month})
+                                    "anio_ant": inicio_ant.year, "mes_ant": inicio_ant.month,
+                                    **recompra.parametros(hoy)})
         return dict(cur.fetchone())
     finally:
         con.close()
@@ -106,9 +111,16 @@ def _plural(n, uno, varios):
     return f"{n} {uno if n == 1 else varios}"
 
 
-def _avisos_amway(d):
+def _avisos_amway(d, hoy):
     avisos = []
     ir = {"sistema": "amway", "amway_seccion": "🧾 Pedidos"}
+    ofrecer = recompra.calcular(d["aw_recompra_lineas"] or [], d["aw_recontactos"] or [], hoy)
+    if ofrecer:
+        nombres = ", ".join(p["nombre"] for p in ofrecer[:2]) + (
+            f" y {len(ofrecer) - 2} más" if len(ofrecer) > 2 else "")
+        avisos.append(_aviso(f"{_plural(len(ofrecer), 'persona', 'personas')} para volver a ofrecer",
+                             {"sistema": "amway", "amway_seccion": "👥 Clientes",
+                              "cli_pestana": "🔁 Para volver a ofrecer"}, detalle=nombres))
     if d["aw_deuda"] > 0.5:
         avisos.append(_aviso(f"{_plural(d['aw_deudores'], 'persona te debe', 'personas te deben')} "
                              f"{pesos(d['aw_deuda'])}", {**ir, "ped_pestana": "💸 Quién me debe"}, "alerta"))
@@ -234,7 +246,7 @@ def calcular(hoy):
         return {}
     resultado = {}
     for clave, armar in (("astech", _avisos_astech), ("finanzas", lambda d: _avisos_finanzas(d, hoy)),
-                         ("amway", _avisos_amway)):
+                         ("amway", lambda d: _avisos_amway(d, hoy))):
         try:
             resultado[clave] = armar(d)
         except Exception:
