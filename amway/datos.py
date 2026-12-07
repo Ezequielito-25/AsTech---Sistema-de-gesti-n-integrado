@@ -459,3 +459,64 @@ def eliminar_compra(registro_id):
     con.execute("DELETE FROM amway_registros WHERE id = ?", (registro_id,))
     con.commit()
     con.close()
+
+
+# ---------------------------------------------------------------- META DE PUNTOS DEL MES
+@una_vez
+def crear_tabla_metas():
+    con = conectar()
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS amway_metas_puntos (
+            anio INTEGER NOT NULL,
+            mes INTEGER NOT NULL,
+            meta DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY (anio, mes)
+        );
+    """)
+    con.commit()
+    con.close()
+
+
+def meta_puntos(anio, mes):
+    """La meta del mes; si no se cargó, la del último mes anterior que tenga (la meta se arrastra)."""
+    crear_tabla_metas()
+    con = conectar()
+    fila = con.execute(
+        """SELECT meta FROM amway_metas_puntos WHERE anio * 12 + mes <= ? * 12 + ?
+           ORDER BY anio DESC, mes DESC LIMIT 1""", (anio, mes)).fetchone()
+    con.close()
+    return float(fila["meta"]) if fila else None
+
+
+def guardar_meta_puntos(anio, mes, meta):
+    crear_tabla_metas()
+    con = conectar()
+    con.execute("""INSERT INTO amway_metas_puntos (anio, mes, meta) VALUES (?, ?, ?)
+                   ON CONFLICT (anio, mes) DO UPDATE SET meta = EXCLUDED.meta""", (anio, mes, meta))
+    con.commit()
+    con.close()
+
+
+def puntos_del_mes(anio, mes):
+    con = conectar()
+    f = con.execute("SELECT COALESCE(SUM(puntos), 0) AS p FROM amway_registros WHERE anio = ? AND mes = ?",
+                    (anio, mes)).fetchone()
+    con.close()
+    return float(f["p"])
+
+
+def ritmo_meta(puntos, meta, hoy, anio, mes):
+    """Cómo viene el mes: (ratio, faltan, dias_restantes, por_dia, va_bien). dias_restantes cuenta hoy."""
+    import calendar
+    ratio = puntos / meta if meta else 0.0
+    faltan = max(meta - puntos, 0)
+    ultimo = calendar.monthrange(anio, mes)[1]
+    if (anio, mes) == (hoy.year, hoy.month):
+        dias_restantes = ultimo - hoy.day + 1
+        esperado = (hoy.day - 1) / ultimo
+    elif (anio, mes) < (hoy.year, hoy.month):
+        dias_restantes, esperado = 0, 1.0
+    else:
+        dias_restantes, esperado = ultimo, 0.0
+    por_dia = faltan / dias_restantes if dias_restantes else None
+    return ratio, faltan, dias_restantes, por_dia, ratio >= esperado - 0.1

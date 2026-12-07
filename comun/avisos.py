@@ -12,7 +12,7 @@ import time
 
 from amway import recompra
 from comun.db import SinConexion, conectar
-from comun.formato import dolares, pesos
+from comun.formato import dolares, numero, pesos
 
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
          "septiembre", "octubre", "noviembre", "diciembre"]
@@ -39,6 +39,10 @@ SELECT
        AND COALESCE((SELECT SUM(m.cantidad) FROM amway_movimientos m WHERE m.producto_id = pr.id), 0) <= 0
        AND NOT EXISTS (SELECT 1 FROM amway_pedido_items i WHERE i.producto_id = pr.id AND i.a_comprar > 0)
      ORDER BY lower(pr.nombre)))                                                            AS aw_agotados,
+  (SELECT meta FROM amway_metas_puntos WHERE anio * 12 + mes <= %(anio)s * 12 + %(mes)s
+     ORDER BY anio DESC, mes DESC LIMIT 1)                                                   AS aw_meta_puntos,
+  (SELECT COALESCE(SUM(puntos), 0) FROM amway_registros
+     WHERE anio = %(anio)s AND mes = %(mes)s)                                                AS aw_puntos_mes,
   (SELECT COALESCE(json_agg(r), '[]'::json) FROM ({recompra_lineas}) r)                     AS aw_recompra_lineas,
   (SELECT COALESCE(json_agg(r), '[]'::json) FROM ({recompra_contactados}) r)                AS aw_recontactos,
   -- ASTECH ------------------------------------------------------------------------------------
@@ -91,6 +95,8 @@ def _consultar(hoy):
     fin = (inicio + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     inicio_ant = (inicio - timedelta(days=1)).replace(day=1)
     recompra.crear_tablas()       # la consulta usa sus columnas: tienen que existir (se hace una sola vez)
+    from amway import datos as adb
+    adb.crear_tabla_metas()
     con = conectar(espera=ESPERA)
     try:
         # Consulta directa (con %(nombre)s): el marcador "?" del envoltorio no sirve para parámetros con nombre
@@ -119,6 +125,17 @@ def _plural(n, uno, varios):
 def _avisos_amway(d, hoy):
     avisos = []
     ir = {"sistema": "amway", "amway_seccion": "🧾 Pedidos"}
+    if d["aw_meta_puntos"]:
+        from amway import datos as adb
+        meta, puntos = float(d["aw_meta_puntos"]), float(d["aw_puntos_mes"])
+        ratio, faltan, dias, por_dia, va_bien = adb.ritmo_meta(puntos, meta, hoy, hoy.year, hoy.month)
+        destino = {"sistema": "amway", "amway_seccion": "📅 Ventas del mes"}
+        if faltan <= 0:
+            avisos.append(_aviso(f"¡Meta de puntos cumplida! {numero(puntos)} de {numero(meta)}", destino, "ok"))
+        else:
+            avisos.append(_aviso(f"Puntos del mes: {numero(puntos)} de {numero(meta)} ({ratio:.0%})", destino,
+                                 "ok" if va_bien else "alerta",
+                                 f"Te faltan {numero(faltan)} · {'vas bien' if va_bien else 'vas atrasado'}"))
     ofrecer = recompra.calcular(d["aw_recompra_lineas"] or [], d["aw_recontactos"] or [], hoy)
     if ofrecer:
         nombres = ", ".join(p["nombre"] for p in ofrecer[:2]) + (

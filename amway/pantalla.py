@@ -91,6 +91,8 @@ def _ventas_del_mes():
     mes = c2.selectbox("Mes", list(range(1, 13)), index=hoy.month - 1,
                        format_func=lambda m: MESES[m - 1], key="amway_mes")
 
+    _meta_puntos(anio, mes)
+
     tab_cli, tab_aso = st.tabs(["🛒 Clientes (compras)", "👥 Asociados (equipo)"])
     with tab_cli:
         st.caption("Personas que solo compran productos.")
@@ -98,6 +100,36 @@ def _ventas_del_mes():
     with tab_aso:
         st.caption("Compras de los asociados. Las altas nuevas se registran en la sección 🤝 Asociados.")
         _tabla_mes("asociado", anio, mes)
+
+
+def _meta_puntos(anio, mes):
+    """Barra de la meta de puntos del mes (clientes + asociados) y cómo cargarla."""
+    meta = adb.meta_puntos(anio, mes)
+    puntos = adb.puntos_del_mes(anio, mes)
+    with st.container(border=True):
+        if meta:
+            ratio, faltan, dias, por_dia, va_bien = adb.ritmo_meta(puntos, meta, date.today(), anio, mes)
+            st.progress(min(ratio, 1.0), text=md(f"🎯 Puntos de {MESES[mes - 1]}: {numero(puntos)} de "
+                                                 f"{numero(meta)} ({ratio:.0%})"))
+            if faltan <= 0:
+                st.success("¡Meta de puntos cumplida! 🎉")
+            elif dias == 0:
+                st.warning(f"El mes terminó a {numero(faltan)} puntos de la meta.")
+            elif va_bien:
+                st.info(md(f"Vas bien. Te faltan {numero(faltan)} puntos: unos {numero(por_dia, 1)} por día "
+                           f"en los {dias} días que quedan."))
+            else:
+                st.warning(md(f"Vas un poco atrasado: te faltan {numero(faltan)} puntos, unos {numero(por_dia, 1)} "
+                              f"por día en los {dias} días que quedan."))
+        else:
+            st.caption(md(f"🎯 Puntos de {MESES[mes - 1]}: **{numero(puntos)}**. Poné una meta para ver cuánto te falta."))
+        with st.popover("✏️ Cambiar meta" if meta else "🎯 Poner meta de puntos"):
+            nueva = st.number_input("Meta de puntos del mes", min_value=0.0, step=50.0, value=float(meta or 0),
+                                    key=f"meta_pts_{anio}_{mes}")
+            st.caption("Se mantiene para los meses siguientes hasta que la cambies.")
+            if st.button("Guardar meta", type="primary", key=f"meta_pts_ok_{anio}_{mes}"):
+                adb.guardar_meta_puntos(anio, mes, nueva)
+                st.rerun()
 
 
 # ---------------------------------------------------------------- BUSCAR Y EDITAR PERSONAS
