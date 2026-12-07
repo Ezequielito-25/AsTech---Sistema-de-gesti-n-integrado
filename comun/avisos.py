@@ -16,6 +16,7 @@ from comun.formato import dolares, pesos
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
          "septiembre", "octubre", "noviembre", "diciembre"]
 DIAS_AGOTADOS = 60          # productos vendidos en los últimos 60 días que se quedaron sin stock
+DIAS_DEMORA_TALLER = 7      # equipos más de estos días sin cambiar de estado
 DIAS_AVISO_VENCE = 3        # gastos fijos y suscripciones sin pagar que vencen dentro de estos días
 
 _SQL = """
@@ -44,6 +45,14 @@ SELECT
      WHERE monto_ars - pagado_ars > 0.005 OR monto_usd - pagado_usd > 0.005)                 AS at_deudores,
   (SELECT COUNT(*) FROM operaciones WHERE tipo = 'venta' AND fecha >= %(inicio_mes)s)       AS at_ventas_mes,
   (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND fecha >= %(inicio_mes)s)  AS at_reparaciones_mes,
+  (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado = 'listo')         AS at_listos,
+  (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado = 'listo'
+     AND COALESCE(estado_desde, fecha) < %(hace_demora)s)                                    AS at_listos_viejos,
+  (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado IS NOT NULL
+     AND estado NOT IN ('listo', 'entregado')
+     AND COALESCE(estado_desde, fecha) < %(hace_demora)s)                                    AS at_demorados,
+  (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado IS NOT NULL
+     AND estado <> 'entregado')                                                              AS at_en_taller,
   -- FINANZAS ----------------------------------------------------------------------------------
   (SELECT row_to_json(m) FROM pres_meses m WHERE anio = %(anio)s AND mes = %(mes)s)          AS fi_config,
   (SELECT COALESCE(SUM(monto), 0) FROM pres_ingresos WHERE anio = %(anio)s AND mes = %(mes)s) AS fi_ingresos,
@@ -80,6 +89,7 @@ def _consultar(hoy):
         cur = con._c.execute(_SQL, {"desde_agotados": (hoy - timedelta(days=DIAS_AGOTADOS)).isoformat(),
                                     "inicio_mes": inicio.isoformat(), "fin_mes": fin.isoformat(),
                                     "anio": hoy.year, "mes": hoy.month,
+                                    "hace_demora": (hoy - timedelta(days=DIAS_DEMORA_TALLER)).isoformat(),
                                     "anio_ant": inicio_ant.year, "mes_ant": inicio_ant.month})
         return dict(cur.fetchone())
     finally:
@@ -121,6 +131,21 @@ def _avisos_amway(d):
 
 def _avisos_astech(d):
     avisos = []
+    taller = {"sistema": "astech", "astech_seccion": "🔧 Taller", "taller_pestana": "🛠️ En el taller"}
+    if d["at_listos"]:
+        viejos = d["at_listos_viejos"]
+        avisos.append(_aviso(f"{_plural(d['at_listos'], 'equipo listo', 'equipos listos')} para retirar",
+                             {**taller, "taller_filtro": "listo"}, "alerta",
+                             f"{_plural(viejos, 'lleva', 'llevan')} más de {DIAS_DEMORA_TALLER} días sin retirar"
+                             if viejos else "Avisale al cliente por WhatsApp"))
+    if d["at_demorados"]:
+        avisos.append(_aviso(f"{_plural(d['at_demorados'], 'equipo', 'equipos')} hace más de "
+                             f"{DIAS_DEMORA_TALLER} días sin avanzar en el taller",
+                             {**taller, "taller_filtro": "Todos"}, "alerta"))
+    otros = d["at_en_taller"] - d["at_listos"] - d["at_demorados"]
+    if otros > 0:
+        avisos.append(_aviso(f"{_plural(otros, 'equipo', 'equipos')} en reparación",
+                             {**taller, "taller_filtro": "Todos"}))
     if d["at_deuda_ars"] > 0.5 or d["at_deuda_usd"] > 0.005:
         montos = " + ".join(([pesos(d["at_deuda_ars"])] if d["at_deuda_ars"] > 0.5 else [])
                             + ([dolares(d["at_deuda_usd"])] if d["at_deuda_usd"] > 0.005 else []))

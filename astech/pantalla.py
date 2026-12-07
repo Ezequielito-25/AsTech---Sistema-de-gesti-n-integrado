@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from astech import datos as db
+from astech import taller
 from astech.importar import render_importador
 from astech.pdf_presupuesto import generar_presupuesto
 from comun import ui
@@ -243,7 +244,12 @@ def _clientes():
                 st.info("Este cliente todavía no tiene operaciones.")
             for op in ops:
                 etiqueta = "Venta" if op["tipo"] == "venta" else "Reparación"
+                if op.get("estado"):
+                    etiqueta += f" · {taller.etiqueta_estado(op['estado'])}"
                 with st.expander(md(f"#{op['id']} · {etiqueta} · {ver_fecha(op['fecha'])} · {pesos(op['monto_ars'])}")):
+                    if op.get("estado"):
+                        st.caption(md(f"Equipo: {op.get('equipo') or 'sin cargar'} · el estado se cambia en "
+                                      f"**🔧 Taller**"))
                     with st.form(f"form_op_{op['id']}"):
                         f_fecha = st.date_input("Fecha de la visita o compra",
                                                 value=date.fromisoformat(op["fecha"]),
@@ -293,8 +299,15 @@ def _clientes():
             st.success(md(aviso[0]))
             if aviso[1]:
                 st.warning(md(aviso[1]))
-            if len(aviso) > 2 and aviso[2] and whatsapp.numero_wp(aviso[2][0]):
-                whatsapp.boton("📲 Mandarle el detalle por WhatsApp", aviso[2][0], aviso[2][1], key="op_wp_confirmar")
+            with st.container(horizontal=True):
+                if len(aviso) > 2 and aviso[2] and whatsapp.numero_wp(aviso[2][0]):
+                    whatsapp.boton("📲 Mandarle el detalle por WhatsApp", aviso[2][0], aviso[2][1],
+                                   key="op_wp_confirmar")
+                orden = db.obtener_orden(aviso[3]) if len(aviso) > 3 and aviso[3] else None
+                if orden:
+                    st.download_button("📄 Comprobante de ingreso (PDF)", data=taller.generar_comprobante(orden),
+                                       file_name=f"orden_{orden['id']}.pdf", mime="application/pdf",
+                                       key="op_pdf_confirmar")
         clientes = db.listar_clientes()
         if not clientes:
             st.info("Primero cargá un cliente.")
@@ -330,8 +343,9 @@ def _clientes():
                 items = []
                 descripcion = st.text_area("Descripción del problema / trabajo a realizar",
                                            key=f"op_desc_{v}")
+                datos_equipo = taller.campos_equipo(f"op_eq_{v}")
                 c1, c2 = st.columns(2)
-                total_ars = c1.number_input("Precio del servicio (ARS)", min_value=0.0, step=100.0,
+                total_ars = c1.number_input("Precio del servicio (ARS, si ya lo sabés)", min_value=0.0, step=100.0,
                                             key=f"op_ars_{v}")
                 total_usd = c2.number_input("Precio del servicio (USD)", min_value=0.0, step=1.0,
                                             key=f"op_usd_{v}")
@@ -348,10 +362,10 @@ def _clientes():
                     st.error("Escribí qué trabajo se hace o cargá el precio del servicio.")
                 else:
                     cliente = opciones[cliente_sel]
-                    db.registrar_operacion(
+                    op_id = db.registrar_operacion(
                         tipo, cliente["id"], fecha, descripcion.strip() or None,
                         total_ars, total_usd, min(pago_ars, total_ars), min(pago_usd, total_usd),
-                        items=items,
+                        items=items, equipo=datos_equipo if tipo == "reparacion" else None,
                     )
                     saldo_ars = total_ars - min(pago_ars, total_ars)
                     saldo_usd = total_usd - min(pago_usd, total_usd)
@@ -370,11 +384,13 @@ def _clientes():
                     else:
                         trabajo = f" para: {_resumir(descripcion)}" if descripcion.strip() else ""
                         precio = f" El presupuesto es de {total_txt}." if total_ars > 0 or total_usd > 0 else ""
-                        detalle = (f"¡Hola {n}! Te confirmo que recibimos tu equipo en AsTech{trabajo}.{precio}"
-                                   f"{pendiente} Te aviso apenas esté listo. ¡Gracias!")
+                        eq = datos_equipo["equipo"] or "tu equipo"
+                        detalle = (f"¡Hola {n}! Te confirmo que recibimos {eq} en AsTech (orden N° {op_id})"
+                                   f"{trabajo}.{precio}{pendiente} Te aviso apenas esté listo. ¡Gracias!")
                     st.session_state["aviso_operacion"] = (
-                        f"{'Venta' if tipo == 'venta' else 'Reparación'} registrada a {cliente['nombre']}.",
-                        deuda, (cliente["telefono_wp"], detalle))
+                        f"{'Venta' if tipo == 'venta' else f'Reparación (orden N° {op_id})'} registrada a "
+                        f"{cliente['nombre']}." + (" Ya está en el Taller como Recibido." if tipo != "venta" else ""),
+                        deuda, (cliente["telefono_wp"], detalle), op_id if tipo != "venta" else None)
                     st.session_state["op_version"] = v + 1
                     st.rerun()
 
@@ -549,6 +565,7 @@ def _presupuestos():
 SECCIONES = {
     "📦 Productos": _productos,
     "👤 Clientes y operaciones": _clientes,
+    "🔧 Taller": taller.render,
     "📊 Estadísticas": _estadisticas,
     "🧾 Presupuestos": _presupuestos,
 }

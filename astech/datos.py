@@ -2,7 +2,7 @@
 import functools
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import psycopg
@@ -66,6 +66,16 @@ def crear_tablas():
             datos TEXT NOT NULL,
             borrado_en TEXT NOT NULL
         );
+        -- Órdenes de reparación: datos del equipo y estado en el taller (solo para tipo = 'reparacion').
+        -- Las reparaciones viejas quedan con estado NULL: no aparecen en el taller.
+        ALTER TABLE operaciones ADD COLUMN IF NOT EXISTS estado TEXT;
+        ALTER TABLE operaciones ADD COLUMN IF NOT EXISTS estado_desde TEXT;
+        ALTER TABLE operaciones ADD COLUMN IF NOT EXISTS equipo TEXT;
+        ALTER TABLE operaciones ADD COLUMN IF NOT EXISTS numero_serie TEXT;
+        ALTER TABLE operaciones ADD COLUMN IF NOT EXISTS accesorios TEXT;
+        ALTER TABLE operaciones ADD COLUMN IF NOT EXISTS diagnostico TEXT;
+        ALTER TABLE operaciones ADD COLUMN IF NOT EXISTS fecha_entrega TEXT;
+        ALTER TABLE operaciones ADD COLUMN IF NOT EXISTS garantia_dias INTEGER;
     """)
     con.commit()
     con.close()
@@ -221,14 +231,22 @@ def listar_clientes():
 
 # ---------------------------------------------------------------- OPERACIONES
 def registrar_operacion(tipo, cliente_id, fecha, descripcion, monto_ars, monto_usd,
-                        pagado_ars, pagado_usd, items=None):
-    """Crea una venta o reparación. `items` es una lista de dicts para ventas."""
+                        pagado_ars, pagado_usd, items=None, equipo=None):
+    """Crea una venta o reparación. `items` es una lista de dicts para ventas.
+    `equipo` (solo reparaciones): {equipo, numero_serie, accesorios, garantia_dias}. La orden entra al taller
+    como 'recibido'."""
     con = conectar()
+    e = equipo or {}
+    en_taller = tipo == "reparacion"
     cur = con.execute(
         """INSERT INTO operaciones
-           (tipo, cliente_id, fecha, descripcion, monto_ars, monto_usd, pagado_ars, pagado_usd)
-           VALUES (?,?,?,?,?,?,?,?) RETURNING id""",
-        (tipo, cliente_id, fecha.isoformat(), descripcion, monto_ars, monto_usd, pagado_ars, pagado_usd),
+           (tipo, cliente_id, fecha, descripcion, monto_ars, monto_usd, pagado_ars, pagado_usd,
+            estado, estado_desde, equipo, numero_serie, accesorios, garantia_dias)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id""",
+        (tipo, cliente_id, fecha.isoformat(), descripcion, monto_ars, monto_usd, pagado_ars, pagado_usd,
+         "recibido" if en_taller else None, _ahora() if en_taller else None,
+         e.get("equipo") or None, e.get("numero_serie") or None, e.get("accesorios") or None,
+         e.get("garantia_dias")),
     )
     op_id = cur.fetchone()["id"]
     for it in items or []:
@@ -338,7 +356,7 @@ def actualizar_cliente(cliente_id, nombre, telefono_wp, email, direccion):
 def operaciones_de_cliente(cliente_id):
     con = conectar()
     filas = con.execute(
-        """SELECT id, tipo, fecha, descripcion, monto_ars, monto_usd, pagado_ars, pagado_usd
+        """SELECT id, tipo, fecha, descripcion, monto_ars, monto_usd, pagado_ars, pagado_usd, estado, equipo
            FROM operaciones WHERE cliente_id = ? ORDER BY fecha DESC, id DESC""",
         (cliente_id,),
     ).fetchall()
@@ -381,3 +399,94 @@ def eliminar_cliente(cliente_id):
     con.execute("DELETE FROM clientes WHERE id = ?", (cliente_id,))
     con.commit()
     con.close()
+
+
+# ---------------------------------------------------------------- TALLER (órdenes de reparación)
+# Estados en el orden en que avanza un equipo: (clave, texto, emoji)
+ESTADOS = {
+    "recibido": ("Recibido", "📥"),
+    "diagnostico": ("En diagnóstico", "🔍"),
+    "repuesto": ("Esperando repuesto", "📦"),
+    "reparando": ("En reparación", "🔧"),
+    "listo": ("Listo para retirar", "✅"),
+    "entregado": ("Entregado", "🤝"),
+}
+GARANTIA_POR_DEFECTO = 30
+
+
+def _ahora():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+_SQL_ORDENES = """
+    SELECT o.id, o.fecha, o.descripcion, o.monto_ars, o.monto_usd, o.pagado_ars, o.pagado_usd,
+           o.estado, o.estado_desde, o.equipo, o.numero_serie, o.accesorios, o.diagnostico,
+           o.fecha_entrega, o.garantia_dias, o.cliente_id, c.nombre AS cliente, c.telefono_wp
+    FROM operaciones o JOIN clientes c ON c.id = o.cliente_id
+    WHERE o.tipo = 'reparacion' AND o.estado IS NOT NULL
+"""
+
+
+def ordenes_en_taller():
+    """Órdenes que todavía no se entregaron, de la más vieja a la más nueva."""
+    con = conectar()
+    filas = con.execute(_SQL_ORDENES + " AND o.estado <> 'entregado' ORDER BY o.fecha, o.id").fetchall()
+    con.close()
+    return [dict(f) for f in filas]
+
+
+def ordenes_entregadas():
+    """Órdenes entregadas, las más recientes primero (para ver garantías)."""
+    con = conectar()
+    filas = con.execute(_SQL_ORDENES + " AND o.estado = 'entregado' ORDER BY o.fecha_entrega DESC, o.id DESC"
+                        ).fetchall()
+    con.close()
+    return [dict(f) for f in filas]
+
+
+def obtener_orden(operacion_id):
+    con = conectar()
+    fila = con.execute(_SQL_ORDENES + " AND o.id = ?", (operacion_id,)).fetchone()
+    con.close()
+    return dict(fila) if fila else None
+
+
+def actualizar_orden(operacion_id, estado, equipo, numero_serie, accesorios, diagnostico, garantia_dias,
+                     monto_ars, monto_usd):
+    """Guarda los datos de la orden. Si cambia el estado, se anota desde cuándo; al entregar se anota
+    la fecha de entrega (desde ahí corre la garantía). El precio nunca queda por debajo de lo ya pagado.
+    Devuelve True si cambió el estado."""
+    if estado not in ESTADOS:
+        raise ValueError(f"Estado desconocido: {estado}")
+    con = conectar()
+    antes = con.execute("SELECT estado FROM operaciones WHERE id = ?", (operacion_id,)).fetchone()
+    cambio = antes is None or antes["estado"] != estado
+    con.execute(
+        """UPDATE operaciones SET estado = ?, equipo = ?, numero_serie = ?, accesorios = ?, diagnostico = ?,
+               garantia_dias = ?, monto_ars = GREATEST(?, pagado_ars), monto_usd = GREATEST(?, pagado_usd),
+               estado_desde = CASE WHEN ? THEN ? ELSE estado_desde END,
+               fecha_entrega = CASE WHEN ? = 'entregado' THEN COALESCE(fecha_entrega, ?) ELSE NULL END
+           WHERE id = ?""",
+        (estado, equipo or None, numero_serie or None, accesorios or None, diagnostico or None,
+         garantia_dias, float(monto_ars or 0), float(monto_usd or 0), cambio, _ahora(), estado, date.today().isoformat(), operacion_id),
+    )
+    con.commit()
+    con.close()
+    return cambio
+
+
+def garantia_hasta(orden):
+    """Fecha en que vence la garantía de una orden entregada, o None si no tiene."""
+    if orden.get("estado") != "entregado" or not orden.get("fecha_entrega") or not orden.get("garantia_dias"):
+        return None
+    return date.fromisoformat(orden["fecha_entrega"][:10]) + timedelta(days=int(orden["garantia_dias"]))
+
+
+def dias_en_estado(orden, hoy=None):
+    """Días desde el último cambio de estado (o desde que entró, si nunca cambió)."""
+    hoy = hoy or date.today()
+    desde = orden.get("estado_desde") or orden.get("fecha")
+    try:
+        return (hoy - date.fromisoformat(str(desde)[:10])).days
+    except ValueError:
+        return 0
