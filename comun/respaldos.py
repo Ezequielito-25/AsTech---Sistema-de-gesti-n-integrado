@@ -27,7 +27,7 @@ SIN_RESPALDO = ["respaldos", "amway_manual", "diagnostico"]
 
 # Al restaurar, primero las tablas "padre" y después las que dependen de ellas
 ORDEN = ["clientes", "productos", "imagenes", "operaciones", "operacion_items", "clientes_eliminados",
-         "pagos", "caja_cierres", "astech_config",
+         "pagos", "caja_movimientos", "caja_cierres", "astech_config",
          "pres_meses", "pres_ingresos", "pres_cuotas", "pres_fijos", "pres_suscripciones", "pres_gastos",
          "pres_metas",
          "amway_productos", "amway_asociados", "amway_clientes", "amway_registros",

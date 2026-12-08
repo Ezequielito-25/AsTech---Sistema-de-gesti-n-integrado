@@ -95,3 +95,19 @@ def test_preferencias():
     db.guardar_config("dolar_casa", "oficial")
     db.guardar_config("dolar_casa", "bolsa")
     assert db.leer_config("dolar_casa") == "bolsa"
+
+
+def test_efectivo_esperado_con_gastos_retiros_y_cambio(cliente_astech):
+    hoy = date.today()
+    pid = _producto()
+    _vender(cliente_astech, pid, 1, pagado=20000, medio="efectivo")
+    _vender(cliente_astech, pid, 1, pagado=20000, medio="transferencia")    # no entra al efectivo
+    db.agregar_movimiento_caja(hoy, "inicio", 5000, 0, "cambio")
+    db.agregar_movimiento_caja(hoy, "gasto", 3000, 0, "repuestos")
+    db.agregar_movimiento_caja(hoy, "retiro", 1000, 10, "")
+    movs = db.movimientos_caja(hoy)
+    assert db.efectivo_esperado(db.pagos_del_dia(hoy), movs) == (20000 + 5000 - 3000 - 1000, -10)
+    db.eliminar_movimiento_caja(movs[-1]["id"])
+    assert db.efectivo_esperado(db.pagos_del_dia(hoy), db.movimientos_caja(hoy)) == (22000, 0)
+    with pytest.raises(ValueError):
+        db.agregar_movimiento_caja(hoy, "otro", 1, 0, "")

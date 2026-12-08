@@ -72,3 +72,17 @@ def test_registrar_reparacion_desde_el_formulario(cliente_astech):
     _sin_errores(at)
     assert [o["equipo"] for o in db.ordenes_en_taller()] == ["Tablet Samsung"]
     assert any("Comprobante" in b.proto.label for b in at.get("download_button"))
+
+
+def test_caja_agregar_gasto_y_cerrar():
+    from astech import datos as db
+    at = correr_pantalla("from astech import pantalla\npantalla.render()", {"astech_seccion": "💰 Caja"})
+    [n for n in at.number_input if n.label == "Pesos"][0].set_value(2500)
+    [s for s in at.selectbox if s.label == "Movimiento"][0].set_value("gasto")
+    [b for b in at.button if b.label == "Agregar a la caja"][0].click().run()
+    _sin_errores(at)
+    assert [(m["tipo"], m["ars"]) for m in db.movimientos_caja(date.today())] == [("gasto", 2500)]
+    assert any("−\\$ 2.500" in m.value or "2.500" in m.value for m in at.markdown)
+    [b for b in at.button if "Cerrar caja" in b.label][0].click().run()
+    _sin_errores(at)
+    assert db.obtener_cierre(date.today())["esperado_ars"] == -2500

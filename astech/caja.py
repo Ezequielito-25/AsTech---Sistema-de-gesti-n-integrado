@@ -51,22 +51,32 @@ def render():
                      column_config={"ARS": st.column_config.NumberColumn(format="localized"),
                                     "USD": st.column_config.NumberColumn(format="localized")})
 
+    # ---- Otros movimientos de efectivo
+    movimientos = db.movimientos_caja(dia)
+    _movimientos(dia, movimientos)
+
     # ---- Cierre de caja (solo efectivo: es lo que se puede contar en mano)
     st.subheader("Cierre de caja")
-    esperado_ars = _total(pagos, "efectivo", "ars")
-    esperado_usd = _total(pagos, "efectivo", "usd")
+    esperado_ars, esperado_usd = db.efectivo_esperado(pagos, movimientos)
     cierre = db.obtener_cierre(dia)
+    cuenta = [f"cobros en efectivo {pesos(_total(pagos, 'efectivo'))}"]
+    for tipo, (nombre, signo) in db.MOVIMIENTOS_CAJA.items():
+        total = sum(m["ars"] or 0 for m in movimientos if m["tipo"] == tipo)
+        if total:
+            cuenta.append(f"{'+' if signo > 0 else '−'} {nombre.split(' ', 1)[1].lower()} {pesos(total)}")
     st.caption(md(f"En efectivo tendrías que tener **{pesos(esperado_ars)}**"
-                  + (f" y **{dolares(esperado_usd)}**" if esperado_usd > 0.005 else "")
-                  + " de lo cobrado este día (sin contar el cambio con el que arrancaste)."))
+                  + (f" y **{dolares(esperado_usd)}**" if abs(esperado_usd) > 0.005 else "")
+                  + f" ({' '.join(cuenta)})."))
+    if esperado_ars < -0.5 or esperado_usd < -0.005:
+        st.warning("Salió más efectivo del que entró: revisá si falta anotar el cambio inicial o algún cobro.")
     if cierre:
         _mostrar_cierre(cierre)
     with st.form(f"form_cierre_{dia}"):
         c1, c2 = st.columns(2)
         contado_ars = c1.number_input("Contaste en pesos", min_value=0.0, step=100.0,
-                                      value=float(cierre["contado_ars"]) if cierre else float(esperado_ars))
+                                      value=float(cierre["contado_ars"]) if cierre else max(float(esperado_ars), 0.0))
         contado_usd = c2.number_input("Contaste en dólares", min_value=0.0, step=1.0,
-                                      value=float(cierre["contado_usd"]) if cierre else float(esperado_usd))
+                                      value=float(cierre["contado_usd"]) if cierre else max(float(esperado_usd), 0.0))
         nota = st.text_input("Nota (opcional)", value=(cierre or {}).get("nota") or "",
                              placeholder="Ej: saqué $10.000 para el proveedor")
         if st.form_submit_button("🔒 Cerrar caja" if not cierre else "🔒 Volver a cerrar con estos números",
@@ -90,3 +100,30 @@ def _mostrar_cierre(c):
              + (f" · {' y '.join(partes)}" if partes else " · cerró justo 👌")
              + (f" · {c['nota']}" if c.get("nota") else ""))
     (st.warning if partes else st.success)(md(texto))
+
+
+def _movimientos(dia, movimientos):
+    st.subheader("Gastos, retiros y cambio")
+    with st.form(f"form_mov_caja_{dia}", clear_on_submit=True):
+        c1, c2, c3 = st.columns([1.3, 1, 1])
+        tipo = c1.selectbox("Movimiento", list(db.MOVIMIENTOS_CAJA), format_func=lambda t: db.MOVIMIENTOS_CAJA[t][0])
+        ars = c2.number_input("Pesos", min_value=0.0, step=100.0)
+        usd = c3.number_input("Dólares", min_value=0.0, step=1.0)
+        detalle = st.text_input("Detalle", placeholder="Ej: pago a proveedor de repuestos")
+        if st.form_submit_button("Agregar a la caja"):
+            if ars <= 0 and usd <= 0:
+                st.error("Poné un monto en pesos o en dólares.")
+            else:
+                db.agregar_movimiento_caja(dia, tipo, ars, usd, detalle.strip())
+                st.session_state["caja_aviso"] = f"{db.MOVIMIENTOS_CAJA[tipo][0]} anotado: {pesos(ars)}" + (
+                    f" + {dolares(usd)}" if usd else "") + "."
+                st.rerun()
+    for m in movimientos:
+        nombre, signo = db.MOVIMIENTOS_CAJA[m["tipo"]]
+        c1, c2 = st.columns([6, 1], vertical_alignment="center")
+        monto = (pesos(m["ars"]) if m["ars"] else "") + (f" {dolares(m['usd'])}" if m["usd"] else "")
+        c1.markdown(md(f"{m['hora'] or ''} · {nombre} · **{'+' if signo > 0 else '−'}{monto}**"
+                       + (f" · {m['detalle']}" if m["detalle"] else "")))
+        if c2.button("🗑️", key=f"mov_del_{m['id']}", help="Borrar este movimiento"):
+            db.eliminar_movimiento_caja(m["id"])
+            st.rerun()
