@@ -15,3 +15,6 @@ venv/
 # Sistema
 Thumbs.db
 desktop.ini
+
+# Pruebas
+.pytest_cache/

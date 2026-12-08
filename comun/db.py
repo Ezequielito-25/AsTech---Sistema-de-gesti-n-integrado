@@ -35,6 +35,14 @@ def _cadena_conexion():
     return url
 
 
+def _configurar_esquema(conexion):
+    """Solo para las pruebas automáticas: con DB_ESQUEMA, todas las tablas se leen y crean en ese esquema
+    aparte (las pruebas lo crean y lo borran al terminar), sin tocar los datos reales."""
+    esquema = os.environ.get("DB_ESQUEMA")
+    if esquema:
+        conexion.execute(f'SET search_path TO "{esquema}"')
+
+
 _pool = None
 _pool_lock = threading.Lock()
 _ultimo_uso = {}  # id(conexión) -> momento en que se devolvió al pool
@@ -54,6 +62,7 @@ def _obtener_pool():
                 _pool = ConnectionPool(
                     _cadena_conexion(), min_size=POOL_MIN, max_size=POOL_MAX,
                     kwargs={"row_factory": dict_row, "autocommit": True}, check=_verificar,
+                    configure=_configurar_esquema if os.environ.get("DB_ESQUEMA") else None,
                     max_idle=300, timeout=20, name="gestion", open=True,
                 )
                 atexit.register(_pool.close)  # al terminar un script, cierra las conexiones prolijamente
