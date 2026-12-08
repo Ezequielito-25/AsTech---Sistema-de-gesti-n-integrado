@@ -236,6 +236,42 @@ def _productos():
 # =====================================================================
 # 2. CLIENTES Y OPERACIONES
 # =====================================================================
+def _historial_cliente(cli, ops):
+    """Todo lo del cliente de un vistazo: compras, reparaciones, garantías, equipos en el taller y deuda."""
+    if not ops:
+        return
+    r = db.resumen_cliente(ops)
+    st.markdown(md(f"**Historial de {cli['nombre']}** · cliente desde {ver_fecha(r['primera'])}"
+                   f" · última visita {ver_fecha(r['ultima'])}"))
+    c1, c2, c3 = st.columns(3)
+    c1.metric(f"Compras ({r['ventas']})", _monto_texto(r["comprado_ars"], r["comprado_usd"]))
+    c2.metric(f"Reparaciones ({r['reparaciones']})", _monto_texto(r["reparado_ars"], r["reparado_usd"]))
+    debe = r["debe_ars"] > 0.5 or r["debe_usd"] > 0.005
+    c3.metric("Debe", _monto_texto(r["debe_ars"], r["debe_usd"]) if debe else "Nada 👌")
+    for o in r["en_taller"]:
+        st.info(md(f"🔧 En el taller: {o['equipo'] or 'equipo'} (orden #{o['id']}) · "
+                   f"{taller.etiqueta_estado(o['estado'])} · hace {db.dias_en_estado(o)} días"))
+    for o in r["garantias"]:
+        st.success(md(f"🛡️ Garantía vigente: {o['equipo'] or 'reparación'} (orden #{o['id']}) hasta el "
+                      f"{ver_fecha(o['garantia_hasta'])}"))
+    filas = []
+    for o in ops:
+        if o["tipo"] == "venta":
+            detalle, estado = o.get("productos") or o.get("descripcion") or "", ""
+        else:
+            detalle = " · ".join(x for x in (o.get("equipo"), o.get("descripcion")) if x)
+            estado = taller.etiqueta_estado(o["estado"]) if o.get("estado") else ""
+        debe_op = _monto_texto(max((o["monto_ars"] or 0) - (o["pagado_ars"] or 0), 0),
+                               max((o["monto_usd"] or 0) - (o["pagado_usd"] or 0), 0))
+        filas.append({"N°": o["id"], "Fecha": date.fromisoformat(o["fecha"]),
+                      "Tipo": "Compra" if o["tipo"] == "venta" else "Reparación", "Detalle": detalle,
+                      "Estado": estado, "Total": _monto_texto(o["monto_ars"], o["monto_usd"]),
+                      "Debe": "" if debe_op == pesos(0) else debe_op})
+    st.dataframe(pd.DataFrame(filas), hide_index=True, width="stretch",
+                 column_config={"Fecha": st.column_config.DateColumn(format="DD/MM/YYYY")})
+
+
+
 def _clientes():
     st.title("Clientes y operaciones")
     tab_buscar, tab_nuevo, tab_op, tab_pago = st.tabs(
@@ -277,10 +313,12 @@ def _clientes():
                                               e_email.strip(), e_dir.strip())
                         st.success("Datos del cliente guardados.")
 
-            st.markdown("**Operaciones de este cliente**")
             ops = db.operaciones_de_cliente(cli["id"])
+            _historial_cliente(cli, ops)
             if not ops:
                 st.info("Este cliente todavía no tiene operaciones.")
+            else:
+                st.markdown("**Editar cada operación**")
             for op in ops:
                 etiqueta = "Venta" if op["tipo"] == "venta" else "Reparación"
                 if op.get("estado"):

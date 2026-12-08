@@ -407,8 +407,12 @@ def actualizar_cliente(cliente_id, nombre, telefono_wp, email, direccion):
 def operaciones_de_cliente(cliente_id):
     con = conectar()
     filas = con.execute(
-        """SELECT id, tipo, fecha, descripcion, monto_ars, monto_usd, pagado_ars, pagado_usd, estado, equipo
-           FROM operaciones WHERE cliente_id = ? ORDER BY fecha DESC, id DESC""",
+        """SELECT o.id, o.tipo, o.fecha, o.descripcion, o.monto_ars, o.monto_usd, o.pagado_ars, o.pagado_usd,
+                  o.estado, o.estado_desde, o.equipo, o.numero_serie, o.fecha_entrega, o.garantia_dias,
+                  (SELECT string_agg(CASE WHEN i.cantidad > 1 THEN i.cantidad || ' ' ELSE '' END || i.descripcion,
+                                     ', ' ORDER BY i.id)
+                   FROM operacion_items i WHERE i.operacion_id = o.id) AS productos
+           FROM operaciones o WHERE o.cliente_id = ? ORDER BY o.fecha DESC, o.id DESC""",
         (cliente_id,),
     ).fetchall()
     con.close()
@@ -667,3 +671,29 @@ def actualizar_precios_ars(nuevos):
     con.executemany("UPDATE productos SET precio_ars = %s WHERE id = %s", [(a, pid) for pid, a in nuevos])
     con.commit()
     con.close()
+
+
+# ---------------------------------------------------------------- HISTORIAL DEL CLIENTE
+def resumen_cliente(ops, hoy=None):
+    """Totales del historial de un cliente a partir de sus operaciones (las de operaciones_de_cliente)."""
+    hoy = hoy or date.today()
+    ventas = [o for o in ops if o["tipo"] == "venta"]
+    reparaciones = [o for o in ops if o["tipo"] == "reparacion"]
+    garantias = []
+    for o in reparaciones:
+        hasta = garantia_hasta(o)
+        if hasta and hasta >= hoy:
+            garantias.append({**o, "garantia_hasta": hasta})
+    return {
+        "ventas": len(ventas), "reparaciones": len(reparaciones),
+        "comprado_ars": sum(o["monto_ars"] or 0 for o in ventas),
+        "comprado_usd": sum(o["monto_usd"] or 0 for o in ventas),
+        "reparado_ars": sum(o["monto_ars"] or 0 for o in reparaciones),
+        "reparado_usd": sum(o["monto_usd"] or 0 for o in reparaciones),
+        "debe_ars": sum(max((o["monto_ars"] or 0) - (o["pagado_ars"] or 0), 0) for o in ops),
+        "debe_usd": sum(max((o["monto_usd"] or 0) - (o["pagado_usd"] or 0), 0) for o in ops),
+        "en_taller": [o for o in reparaciones if o.get("estado") and o["estado"] != "entregado"],
+        "garantias": garantias,
+        "primera": min((o["fecha"] for o in ops), default=None),
+        "ultima": max((o["fecha"] for o in ops), default=None),
+    }

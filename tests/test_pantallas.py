@@ -86,3 +86,15 @@ def test_caja_agregar_gasto_y_cerrar():
     [b for b in at.button if "Cerrar caja" in b.label][0].click().run()
     _sin_errores(at)
     assert db.obtener_cierre(date.today())["esperado_ars"] == -2500
+
+
+def test_historial_en_la_ficha_del_cliente(cliente_astech):
+    from astech import datos as db
+    db.registrar_operacion("reparacion", cliente_astech, date.today(), "No enciende", 15000, 0, 0, 0,
+                           equipo={"equipo": "Notebook HP"})
+    at = correr_pantalla("from astech import pantalla\npantalla.render()",
+                         {"astech_seccion": "👤 Clientes y operaciones"})
+    _sin_errores(at)
+    assert any("Historial de Ana Gómez" in m.value for m in at.markdown)
+    assert any("Notebook HP" in i.value for i in at.info)
+    assert [m.label for m in at.metric][:3] == ["Compras (0)", "Reparaciones (1)", "Debe"]

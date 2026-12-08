@@ -111,3 +111,20 @@ def test_efectivo_esperado_con_gastos_retiros_y_cambio(cliente_astech):
     assert db.efectivo_esperado(db.pagos_del_dia(hoy), db.movimientos_caja(hoy)) == (22000, 0)
     with pytest.raises(ValueError):
         db.agregar_movimiento_caja(hoy, "otro", 1, 0, "")
+
+
+def test_historial_del_cliente(cliente_astech):
+    pid = _producto()
+    _vender(cliente_astech, pid, 2, pagado=40000)
+    rep = db.registrar_operacion("reparacion", cliente_astech, date.today() - timedelta(days=3), "Pantalla",
+                                 30000, 0, 10000, 0, equipo={"equipo": "Celular", "garantia_dias": 90})
+    taller_op = db.registrar_operacion("reparacion", cliente_astech, date.today(), "No carga", 0, 0, 0, 0,
+                                       equipo={"equipo": "Tablet"})
+    db.actualizar_orden(rep, "entregado", "Celular", None, None, None, 90, 30000, 0)
+    ops = db.operaciones_de_cliente(cliente_astech)
+    assert [o["productos"] for o in ops if o["tipo"] == "venta"] == ["2 Mouse"]
+    r = db.resumen_cliente(ops)
+    assert (r["ventas"], r["reparaciones"], r["comprado_ars"], r["debe_ars"]) == (1, 2, 40000, 20000)
+    assert [o["id"] for o in r["en_taller"]] == [taller_op]
+    assert [o["garantia_hasta"] for o in r["garantias"]] == [date.today() + timedelta(days=90)]
+    assert r["primera"] == (date.today() - timedelta(days=3)).isoformat()
