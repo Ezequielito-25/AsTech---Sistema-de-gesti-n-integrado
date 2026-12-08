@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from amway import datos as adb
-from amway import manual_pantalla, pedidos, recompra
+from amway import manual_pantalla, pedidos, recompra, reporte
 from comun import ui
 from comun.formato import md, numero, pesos
 from comun.formato import fecha as ver_fecha
@@ -92,6 +92,9 @@ def _ventas_del_mes():
                        format_func=lambda m: MESES[m - 1], key="amway_mes")
 
     _meta_puntos(anio, mes)
+    st.download_button("📄 Reporte del mes (PDF)", data=lambda a=anio, m=mes: reporte.generar(a, m), on_click="ignore",
+                       file_name=f"amway_reporte_{anio}_{mes:02d}.pdf", mime="application/pdf",
+                       key=f"aw_reporte_{anio}_{mes}")
 
     tab_cli, tab_aso = st.tabs(["🛒 Clientes (compras)", "👥 Asociados (equipo)"])
     with tab_cli:

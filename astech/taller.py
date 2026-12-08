@@ -77,7 +77,7 @@ def mensajes_orden(o):
 
 
 def _boton_comprobante(o, clave):
-    st.download_button("📄 Comprobante (PDF)", data=generar_comprobante(o),
+    st.download_button("📄 Comprobante (PDF)", data=lambda o=o: generar_comprobante(o), on_click="ignore",
                        file_name=f"orden_{o['id']}_{o['cliente'].replace(' ', '_')}.pdf",
                        mime="application/pdf", key=clave)
 

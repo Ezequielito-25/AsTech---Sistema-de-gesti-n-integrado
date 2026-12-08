@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from astech import datos as db
-from astech import caja, dolar, taller
+from astech import caja, dolar, reporte, taller
 from astech.importar import render_importador
 from astech.pdf_presupuesto import generar_presupuesto
 from comun import ui
@@ -344,7 +344,7 @@ def _clientes():
                                    key="op_wp_confirmar")
                 orden = db.obtener_orden(aviso[3]) if len(aviso) > 3 and aviso[3] else None
                 if orden:
-                    st.download_button("📄 Comprobante de ingreso (PDF)", data=taller.generar_comprobante(orden),
+                    st.download_button("📄 Comprobante de ingreso (PDF)", data=lambda o=orden: taller.generar_comprobante(o), on_click="ignore",
                                        file_name=f"orden_{orden['id']}.pdf", mime="application/pdf",
                                        key="op_pdf_confirmar")
         clientes = db.listar_clientes()
@@ -500,6 +500,11 @@ def _estadisticas():
                            format_func=lambda m: f"{m:02d}")
         desde = date(int(anio), int(mes), 1)
         hasta = (date(int(anio) + (mes == 12), (mes % 12) + 1, 1) - timedelta(days=1))
+
+    if vista == "Mensual":
+        st.download_button("📄 Reporte del mes (PDF)", data=lambda a=desde.year, m=desde.month: reporte.generar(a, m), on_click="ignore",
+                           file_name=f"astech_reporte_{desde:%Y_%m}.pdf", mime="application/pdf",
+                           key=f"reporte_{desde:%Y_%m}")
 
     ops = db.listar_operaciones(desde, hasta)
     ventas = ops[ops["tipo"] == "venta"] if not ops.empty else ops

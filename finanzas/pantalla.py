@@ -1,15 +1,8 @@
 """Finanzas personales: ingresos, ahorro primero, gastos y barras de progreso."""
 from datetime import date
-from io import BytesIO
-from xml.sax.saxutils import escape
 
 import pandas as pd
 import streamlit as st
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.lib.units import cm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from comun.formato import fecha as ver_fecha
 from comun.formato import md, pesos
@@ -18,7 +11,6 @@ from finanzas import datos as pdb
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
          "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
 NOMBRE_CAT = {"Necesidad": "Necesidades", "Deseo": "Deseos", "Ahorro": "Ahorro extra"}
-AZUL = colors.HexColor("#1F3A5F")
 
 
 def _money(valor):
@@ -94,66 +86,48 @@ def _barra(gastado, presupuesto, etiqueta, es_meta=False):
         st.success("Vas bien")
 
 
-def _tabla_pdf(filas, anchos):
-    t = Table(filas, colWidths=anchos, repeatRows=1)
-    t.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#BBBBBB")),
-        ("BACKGROUND", (0, 0), (-1, 0), AZUL),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-    ]))
-    return t
-
-
 def _pdf_resumen(anio, mes, r, gastos_df):
-    """Resumen del mes en PDF."""
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
-                            topMargin=1.5 * cm, bottomMargin=1.5 * cm,
-                            title=f"Presupuesto {MESES[mes - 1]} {anio}")
-    est = getSampleStyleSheet()
-    normal = est["Normal"]
-    historia = [
-        Paragraph("<b>Finanzas personales</b> — Resumen mensual", normal),
-        Spacer(1, 6),
-        Paragraph(f"{MESES[mes - 1]} {anio}", est["Title"]),
-    ]
-    objetivo = r["cfg"].get("objetivo")
-    if objetivo:
-        historia.append(Paragraph(f"<b>Objetivo:</b> {escape(objetivo)}", normal))
-    historia.append(Spacer(1, 10))
-
-    historia.append(_tabla_pdf([
+    """Resumen del mes en PDF: números del mes, fijos y suscripciones con su estado, gastos, cuotas y metas."""
+    from comun.reporte_pdf import documento, seccion
+    secciones = [seccion("Resumen", [
         ["Concepto", "Monto"],
         ["Ingresos", _money(r["ingresos"])],
         ["Ahorro (primero)", _money(r["ahorro"])],
         ["Gastos fijos", _money(r["fijos"])],
         ["Suscripciones", _money(r["subs"])],
         ["Libre para gastar", _money(r["libre"])],
-    ], [12 * cm, 5 * cm]))
-    historia.append(Spacer(1, 10))
+        ["Gastado en el día a día", _money(r["total_gastado"])],
+        ["Me quedó", _money(r["quedo"])],
+    ], [3, 2], texto=f"Objetivo: {r['cfg']['objetivo']}" if r["cfg"].get("objetivo") else None)]
+    secciones.append(seccion("Reparto de lo libre", [["Categoría", "Presupuesto", "Gastado"]] + [
+        [NOMBRE_CAT[c], _money(r["presupuesto"][c]), _money(r["gastado"][c])] for c in pdb.CATEGORIAS], [2, 1.5, 1.5]))
 
-    historia.append(_tabla_pdf(
-        [["Categoría", "Presupuesto", "Gastado"]]
-        + [[NOMBRE_CAT[c], _money(r["presupuesto"][c]), _money(r["gastado"][c])] for c in pdb.CATEGORIAS],
-        [8 * cm, 4.5 * cm, 4.5 * cm]))
+    hoy = date.today()
+    for tabla, col_dia, titulo in (("fijos", "vence_dia", "Gastos fijos"), ("suscripciones", "cobra_dia", "Suscripciones")):
+        df = pdb.listar_df(tabla, anio, mes)
+        filas = [["Concepto", "Día", "Monto", "Estado"]]
+        for fila in df.itertuples(index=False):
+            dia = getattr(fila, col_dia)
+            filas.append([fila[0], "" if pd.isna(dia) else int(dia), _money(fila.monto),
+                          _estado(fila.pagado, dia, anio, mes, hoy)[1]])
+        secciones.append(seccion(titulo, filas, [3.2, 0.7, 1.4, 1.5]))
 
     if not gastos_df.empty:
-        historia.append(Spacer(1, 10))
-        historia.append(Paragraph("<b>Gastos del mes</b>", normal))
-        historia.append(Spacer(1, 4))
-        filas = [["Fecha", "Concepto", "Categoría", "Monto"]]
-        for fila in gastos_df.itertuples(index=False):
-            filas.append([fila.fecha.strftime("%d/%m/%Y"), escape(str(fila.concepto)),
-                          fila.categoria, _money(fila.monto)])
-        historia.append(_tabla_pdf(filas, [2.8 * cm, 7.5 * cm, 3.2 * cm, 3.5 * cm]))
+        secciones.append(seccion("Gastos del mes", [["Fecha", "Concepto", "Categoría", "Monto"]] + [
+            [f.fecha.strftime("%d/%m/%Y"), f.concepto, f.categoria, _money(f.monto)]
+            for f in gastos_df.itertuples(index=False)], [1.3, 3.2, 1.3, 1.4]))
 
-    doc.build(historia)
-    return buffer.getvalue()
+    cuotas = [c for c in pdb.listar_compras_en_cuotas() if c["cuotas_sin_pagar"]]
+    if cuotas:
+        secciones.append(seccion("Compras en cuotas (hoy)", [["Compra", "Cuota", "Pagadas", "Falta pagar"]] + [
+            [c["descripcion"], _money(c["monto_cuota"]), f"{c['cuotas'] - c['cuotas_sin_pagar']} de {c['cuotas']}",
+             _money(c["resta"])] for c in cuotas], [3, 1.3, 1.2, 1.5]))
+    metas = pdb.listar_metas()
+    if metas:
+        secciones.append(seccion("Metas de ahorro (hoy)", [["Meta", "Ahorrado", "Objetivo", "Avance"]] + [
+            [m["nombre"], _money(m["ahorrado"]), _money(m["objetivo"]),
+             f"{(m['ahorrado'] / m['objetivo'] if m['objetivo'] else 0):.0%}"] for m in metas], [3, 1.5, 1.5, 1]))
+    return documento("Resumen mensual", f"{MESES[mes - 1]} {anio}", secciones, "finanzas", "Finanzas personales")
 
 
 # ---------------------------------------------------------------- PANTALLA MES
@@ -252,7 +226,7 @@ def _pantalla_mes(anio, mes):
 
     st.download_button(
         "📄 Descargar resumen del mes (PDF)",
-        data=_pdf_resumen(anio, mes, r, pdb.listar_gastos_df(anio, mes)),
+        data=lambda: _pdf_resumen(anio, mes, r, pdb.listar_gastos_df(anio, mes)), on_click="ignore",
         file_name=f"presupuesto_{MESES[mes - 1]}_{anio}.pdf",
         mime="application/pdf",
         key=f"pdf_{anio}_{mes}",
