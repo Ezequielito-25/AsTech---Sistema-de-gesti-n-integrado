@@ -5,7 +5,7 @@ import time
 
 import streamlit as st
 
-from comun import ui
+from comun import autocierre, ui
 
 MAX_INTENTOS = 5
 BLOQUEO_SEGUNDOS = 300
@@ -41,6 +41,9 @@ def exigir_login():
     _, centro, _ = st.columns([1, 1.15, 1])
     with centro:
         ui.encabezado_login()
+        salida = autocierre.aviso_de_salida()
+        if salida:
+            st.info(salida, icon="🔒")
 
         bloqueado_hasta = st.session_state.get("bloqueado_hasta", 0)
         if time.time() < bloqueado_hasta:
@@ -59,6 +62,7 @@ def exigir_login():
             if ok_usuario and ok_clave:
                 st.session_state["autenticado"] = True
                 st.session_state["intentos"] = 0
+                st.session_state.pop("_autocierre_aviso", None)
                 st.rerun()
 
             intentos = st.session_state.get("intentos", 0) + 1

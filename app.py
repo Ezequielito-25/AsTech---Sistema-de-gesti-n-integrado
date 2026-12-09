@@ -12,7 +12,7 @@ import streamlit as st
 
 from amway import pantalla as amway
 from astech import pantalla as astech
-from comun import auth, avisos, db, estilo, pantalla_respaldos, tablas, ui, vigia
+from comun import auth, autocierre, avisos, db, estilo, pantalla_respaldos, tablas, ui, vigia
 from finanzas import pantalla as finanzas
 
 # Hora de Argentina también en la nube (los servidores de Streamlit Cloud usan hora UTC:
@@ -51,3 +51,6 @@ if sistema in SISTEMAS:
         st.error(f"No se pudo conectar con la base de datos. Sacale una captura a este mensaje.\n\n`{e}`")
 else:
     ui.pantalla_inicio(al_elegir=_entrar, al_salir=auth.cerrar_sesion, al_respaldos=lambda: _entrar("respaldos"))
+
+# Al final: cierra la sesión sola tras 10 minutos sin uso, guardando antes lo que quedó sin guardar
+autocierre.vigilar()
