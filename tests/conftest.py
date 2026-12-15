@@ -56,11 +56,13 @@ def base_de_prueba():
         recompra.crear_tablas()
         yield ESQUEMA
     finally:
-        from comun import db
-        if db._pool is not None:
-            db._pool.close()
-            db._pool = None
-        _borrar_esquema()
+        try:
+            from comun import db
+            if db._pool is not None:
+                db._pool.close()
+                db._pool = None
+        finally:
+            _borrar_esquema()   # siempre, aunque lo anterior falle (por ejemplo, si falta una librería)
 
 
 @pytest.fixture(autouse=True)
