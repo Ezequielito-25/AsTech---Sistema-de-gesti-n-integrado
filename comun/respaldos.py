@@ -23,7 +23,7 @@ GUARDAR_AUTOMATICOS = 30
 GUARDAR_OTROS = 15
 # Tablas que no se respaldan: el Manual de productos son imágenes de los PDF oficiales (pesan mucho
 # y se vuelven a generar con herramientas/cargar_manuales.py)
-SIN_RESPALDO = ["respaldos", "amway_manual", "diagnostico"]
+SIN_RESPALDO = ["respaldos", "amway_manual", "diagnostico", "drive_subidas"]
 
 # Al restaurar, primero las tablas "padre" y después las que dependen de ellas
 ORDEN = ["clientes", "productos", "imagenes", "operaciones", "operacion_items", "clientes_eliminados",
@@ -133,6 +133,20 @@ def hacer_respaldo(tipo="manual"):
     """Hace un respaldo ahora. Devuelve su número."""
     con = conectar()
     nuevo = con.execute(f"SELECT {FUNCION}(?) AS id", (tipo,)).fetchone()["id"]
+    con.close()
+    return nuevo
+
+
+def importar(contenido):
+    """Guarda una copia descargada (por ejemplo, de Google Drive) como respaldo «importado», para poder
+    restaurarla después como cualquier otro. Devuelve su número."""
+    contenido = {t: f for t, f in contenido.items() if t not in SIN_RESPALDO}
+    con = conectar()
+    nuevo = con.execute(
+        "INSERT INTO respaldos (tipo, tablas, registros, tamano, datos) VALUES ('importado', ?, ?, ?, ?) RETURNING id",
+        (len(contenido), sum(len(f) for f in contenido.values()), len(json.dumps(contenido, default=str)),
+         Jsonb(contenido))).fetchone()["id"]
+    con.commit()
     con.close()
     return nuevo
 

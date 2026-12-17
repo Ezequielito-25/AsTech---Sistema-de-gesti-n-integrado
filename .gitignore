@@ -18,3 +18,7 @@ desktop.ini
 
 # Pruebas
 .pytest_cache/
+
+# Cliente de Google (para autorizar Drive): nunca a GitHub
+herramientas/cliente_google*.json
+client_secret*.json

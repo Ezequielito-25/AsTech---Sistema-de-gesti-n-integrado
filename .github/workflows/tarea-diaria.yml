@@ -1,0 +1,37 @@
+# Todos los días: consulta la base (para que Supabase no pause el proyecto), revisa el respaldo de la noche
+# y una vez por semana sube una copia a Google Drive. Si falla, GitHub avisa por correo.
+# Las claves van en Settings → Secrets and variables → Actions (nunca en este archivo):
+#   DATABASE_URL, DRIVE_CLIENT_ID, DRIVE_CLIENT_SECRET, DRIVE_REFRESH_TOKEN
+name: Tarea diaria
+
+on:
+  schedule:
+    - cron: "30 9 * * *"   # 09:30 UTC = 06:30 en Argentina (después del respaldo de las 3:00)
+  workflow_dispatch:
+    inputs:
+      drive:
+        description: "Subir una copia a Drive ahora"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  tarea:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install "psycopg[binary,pool]>=3.2" "psycopg-pool>=3.2" pandas
+      - name: Consultar la base y respaldar
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+          DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+        run: python herramientas/tarea_diaria.py ${{ inputs.drive && '--drive' || '' }}
