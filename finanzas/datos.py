@@ -7,6 +7,9 @@ import pandas as pd
 from comun.db import conectar, una_vez
 
 CATEGORIAS = ["Necesidad", "Deseo", "Ahorro"]
+RUBROS_INICIALES = [("Supermercado", "Necesidad"), ("Combustible y transporte", "Necesidad"),
+                    ("Farmacia y salud", "Necesidad"), ("Hogar", "Necesidad"), ("Comida afuera y delivery", "Deseo"),
+                    ("Salidas y ocio", "Deseo"), ("Ropa", "Deseo"), ("Regalos", "Deseo"), ("Otros", "Necesidad")]
 
 # nombre lógico -> (tabla real, columnas sin id, anio ni mes)
 TABLAS = {
@@ -87,7 +90,24 @@ def crear_tablas():
             fecha_limite TEXT,
             creado TEXT NOT NULL
         );
+        -- Rubros (Supermercado, Combustible…) dentro de las categorías, con un límite mensual opcional
+        ALTER TABLE pres_gastos ADD COLUMN IF NOT EXISTS rubro TEXT;
+        CREATE TABLE IF NOT EXISTS pres_rubros (
+            nombre TEXT PRIMARY KEY,
+            categoria TEXT NOT NULL DEFAULT 'Necesidad',
+            limite DOUBLE PRECISION,
+            orden INTEGER NOT NULL DEFAULT 0
+        );
+        -- Lo que el sistema aprende al importar: "si el concepto dice X, es del rubro Y"
+        CREATE TABLE IF NOT EXISTS pres_reglas (
+            clave TEXT PRIMARY KEY,
+            rubro TEXT,
+            categoria TEXT NOT NULL
+        );
     """)
+    if con.execute("SELECT COUNT(*) AS n FROM pres_rubros").fetchone()["n"] == 0:
+        for i, (nombre, categoria) in enumerate(RUBROS_INICIALES):
+            con.execute("INSERT INTO pres_rubros (nombre, categoria, orden) VALUES (?, ?, ?)", (nombre, categoria, i))
     con.commit()
     con.close()
 
@@ -193,12 +213,12 @@ def listar_gastos_df(anio, mes):
     desde, hasta = rango_mes(anio, mes)
     con = conectar()
     filas = con.execute(
-        "SELECT fecha, concepto, categoria, monto FROM pres_gastos WHERE fecha BETWEEN ? AND ? ORDER BY fecha, id",
+        "SELECT fecha, concepto, rubro, categoria, monto FROM pres_gastos WHERE fecha BETWEEN ? AND ? ORDER BY fecha, id",
         (desde.isoformat(), hasta.isoformat()),
     ).fetchall()
     con.close()
-    df = pd.DataFrame([tuple(f[c] for c in ["fecha", "concepto", "categoria", "monto"]) for f in filas],
-                      columns=["fecha", "concepto", "categoria", "monto"])
+    columnas = ["fecha", "concepto", "rubro", "categoria", "monto"]
+    df = pd.DataFrame([tuple(f[c] for c in columnas) for f in filas], columns=columnas)
     if not df.empty:
         df["fecha"] = df["fecha"].map(date.fromisoformat)
     return df
@@ -207,27 +227,128 @@ def listar_gastos_df(anio, mes):
 def reemplazar_gastos(anio, mes, df):
     """Guarda los gastos del mes. Devuelve cuántos tenían fecha fuera del mes (no se guardan)."""
     desde, hasta = rango_mes(anio, mes)
+    rubros = {r["nombre"]: r for r in listar_rubros()}
     con = conectar()
     con.execute("DELETE FROM pres_gastos WHERE fecha BETWEEN ? AND ?", (desde.isoformat(), hasta.isoformat()))
     omitidos = 0
     for _, fila in df.iterrows():
         fecha, concepto = fila["fecha"], fila["concepto"]
         categoria, monto = fila["categoria"], fila["monto"]
+        rubro = fila.get("rubro")
+        rubro = rubro if isinstance(rubro, str) and rubro in rubros else None
         if pd.isna(fecha) or pd.isna(concepto) or not str(concepto).strip():
             continue
         if categoria not in CATEGORIAS:
-            continue
+            if not rubro:
+                continue
+            categoria = rubros[rubro]["categoria"]     # sin categoría: la del rubro
         f = pd.to_datetime(fecha).date()
         if not (desde <= f <= hasta):
             omitidos += 1
             continue
         con.execute(
-            "INSERT INTO pres_gastos (fecha, concepto, categoria, monto) VALUES (?, ?, ?, ?)",
-            (f.isoformat(), str(concepto).strip(), categoria, 0.0 if pd.isna(monto) else float(monto)),
+            "INSERT INTO pres_gastos (fecha, concepto, rubro, categoria, monto) VALUES (?, ?, ?, ?, ?)",
+            (f.isoformat(), str(concepto).strip(), rubro, categoria, 0.0 if pd.isna(monto) else float(monto)),
         )
     con.commit()
     con.close()
     return omitidos
+
+
+# ---------------------------------------------------------------- RUBROS Y LÍMITES
+def listar_rubros():
+    con = conectar()
+    filas = con.execute("SELECT nombre, categoria, limite FROM pres_rubros ORDER BY orden, nombre").fetchall()
+    con.close()
+    return [dict(f) for f in filas]
+
+
+def guardar_rubros(df):
+    """Reemplaza la lista de rubros (nombre, categoria, limite). Los gastos de un rubro borrado quedan sin rubro."""
+    filas, vistos = [], set()
+    for _, f in df.iterrows():
+        nombre = str(f.get("nombre") or "").strip() if not pd.isna(f.get("nombre")) else ""
+        if not nombre or nombre.lower() in vistos:
+            continue
+        vistos.add(nombre.lower())
+        categoria = f.get("categoria") if f.get("categoria") in CATEGORIAS else "Necesidad"
+        limite = f.get("limite")
+        limite = float(limite) if limite is not None and not pd.isna(limite) and float(limite) > 0 else None
+        filas.append((nombre, categoria, limite))
+    con = conectar()
+    con.execute("DELETE FROM pres_rubros")
+    for i, (nombre, categoria, limite) in enumerate(filas):
+        con.execute("INSERT INTO pres_rubros (nombre, categoria, limite, orden) VALUES (?, ?, ?, ?)",
+                    (nombre, categoria, limite, i))
+    nombres = [n for n, _, _ in filas]
+    if nombres:
+        con.execute(f"UPDATE pres_gastos SET rubro = NULL WHERE rubro IS NOT NULL AND rubro NOT IN "
+                    f"({', '.join('?' * len(nombres))})", tuple(nombres))
+    else:
+        con.execute("UPDATE pres_gastos SET rubro = NULL")
+    con.commit()
+    con.close()
+
+
+def gastado_por_rubro(anio, mes):
+    """[{nombre, categoria, limite, gastado}] del mes, en el orden de los rubros."""
+    desde, hasta = rango_mes(anio, mes)
+    con = conectar()
+    filas = con.execute(
+        """SELECT r.nombre, r.categoria, r.limite, COALESCE(SUM(g.monto), 0) AS gastado
+           FROM pres_rubros r LEFT JOIN pres_gastos g ON g.rubro = r.nombre AND g.fecha BETWEEN ? AND ?
+           GROUP BY r.nombre, r.categoria, r.limite, r.orden ORDER BY r.orden, r.nombre""",
+        (desde.isoformat(), hasta.isoformat())).fetchall()
+    con.close()
+    return [dict(f) for f in filas]
+
+
+# ---------------------------------------------------------------- IMPORTAR (reglas aprendidas)
+def listar_reglas():
+    con = conectar()
+    filas = con.execute("SELECT clave, rubro, categoria FROM pres_reglas").fetchall()
+    con.close()
+    return [dict(f) for f in filas]
+
+
+def guardar_reglas(reglas):
+    """reglas: {clave: (rubro, categoria)}. Si la clave ya existía, se actualiza."""
+    if not reglas:
+        return
+    con = conectar()
+    for clave, (rubro, categoria) in reglas.items():
+        con.execute("""INSERT INTO pres_reglas (clave, rubro, categoria) VALUES (?, ?, ?)
+                       ON CONFLICT (clave) DO UPDATE SET rubro = EXCLUDED.rubro, categoria = EXCLUDED.categoria""",
+                    (clave, rubro, categoria))
+    con.commit()
+    con.close()
+
+
+def gastos_existentes(desde, hasta):
+    """{(fecha, concepto normalizado, monto redondeado)} de los gastos entre esas fechas (para no duplicar)."""
+    from comun.db import normalizar
+    con = conectar()
+    filas = con.execute("SELECT fecha, concepto, monto FROM pres_gastos WHERE fecha BETWEEN ? AND ?",
+                        (desde.isoformat(), hasta.isoformat())).fetchall()
+    con.close()
+    return {(f["fecha"], normalizar(f["concepto"]).strip(), round(float(f["monto"] or 0), 2)) for f in filas}
+
+
+def agregar_gastos(gastos):
+    """Agrega gastos (sin borrar los que ya están). gastos: [{fecha (date), concepto, rubro, categoria, monto}].
+    Devuelve cuántos se agregaron."""
+    con = conectar()
+    n = 0
+    for g in gastos:
+        if g["categoria"] not in CATEGORIAS or not str(g["concepto"]).strip():
+            continue
+        con.execute("INSERT INTO pres_gastos (fecha, concepto, rubro, categoria, monto) VALUES (?, ?, ?, ?, ?)",
+                    (g["fecha"].isoformat(), str(g["concepto"]).strip(), g.get("rubro") or None, g["categoria"],
+                     float(g["monto"])))
+        n += 1
+    con.commit()
+    con.close()
+    return n
 
 
 # ---------------------------------------------------------------- RESUMEN (las cuentas de la planilla)

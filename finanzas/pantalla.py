@@ -7,6 +7,7 @@ import streamlit as st
 from comun.formato import fecha as ver_fecha
 from comun.formato import md, pesos
 from finanzas import datos as pdb
+from finanzas import importar
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
          "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -113,9 +114,9 @@ def _pdf_resumen(anio, mes, r, gastos_df):
         secciones.append(seccion(titulo, filas, [3.2, 0.7, 1.4, 1.5]))
 
     if not gastos_df.empty:
-        secciones.append(seccion("Gastos del mes", [["Fecha", "Concepto", "Categoría", "Monto"]] + [
-            [f.fecha.strftime("%d/%m/%Y"), f.concepto, f.categoria, _money(f.monto)]
-            for f in gastos_df.itertuples(index=False)], [1.3, 3.2, 1.3, 1.4]))
+        secciones.append(seccion("Gastos del mes", [["Fecha", "Concepto", "Rubro", "Categoría", "Monto"]] + [
+            [f.fecha.strftime("%d/%m/%Y"), f.concepto, f.rubro or "", f.categoria, _money(f.monto)]
+            for f in gastos_df.itertuples(index=False)], [1.3, 2.8, 1.8, 1.3, 1.4]))
 
     cuotas = [c for c in pdb.listar_compras_en_cuotas() if c["cuotas_sin_pagar"]]
     if cuotas:
@@ -236,17 +237,25 @@ def _pantalla_mes(anio, mes):
 # ---------------------------------------------------------------- PANTALLA DÍA A DÍA
 def _pantalla_dia(anio, mes):
     desde, hasta = pdb.rango_mes(anio, mes)
+    rubros = pdb.listar_rubros()
+    importar.render()
+    aviso = st.session_state.pop("fin_dia_aviso", None)
+    if aviso:
+        st.success(aviso)
 
+    v = st.session_state.get(f"gastos_version_{anio}_{mes}", 0) + st.session_state.get("fin_imp_v", 0)
     with st.form(f"form_gastos_{anio}_{mes}"):
         gastos = st.data_editor(
             pdb.listar_gastos_df(anio, mes), num_rows="dynamic", hide_index=True,
-            key=f"ed_gastos_{anio}_{mes}",
+            key=f"ed_gastos_{anio}_{mes}_{v}",
             column_config={
                 "fecha": st.column_config.DateColumn("Fecha", min_value=desde, max_value=hasta,
                                                      format="DD/MM/YYYY"),
                 "concepto": "Concepto",
-                "categoria": st.column_config.SelectboxColumn("Categoría", options=pdb.CATEGORIAS,
-                                                              required=True),
+                "rubro": st.column_config.SelectboxColumn(
+                    "Rubro", options=[r["nombre"] for r in rubros],
+                    help="Opcional. Si elegís el rubro y dejás la categoría vacía, se usa la del rubro."),
+                "categoria": st.column_config.SelectboxColumn("Categoría", options=pdb.CATEGORIAS),
                 "monto": _col_monto(),
             },
         )
@@ -254,10 +263,15 @@ def _pantalla_dia(anio, mes):
 
     if guardar:
         omitidos = pdb.reemplazar_gastos(anio, mes, gastos)
-        if omitidos:
-            st.warning(f"{omitidos} gasto(s) tenían una fecha fuera de {MESES[mes - 1]} y no se guardaron.")
-        else:
-            st.success("Gastos guardados.")
+        sin_categoria = sum(1 for _, f in gastos.iterrows()
+                            if isinstance(f["concepto"], str) and f["concepto"].strip()
+                            and f["categoria"] not in pdb.CATEGORIAS and not f.get("rubro"))
+        st.session_state[f"gastos_version_{anio}_{mes}"] = st.session_state.get(f"gastos_version_{anio}_{mes}", 0) + 1
+        st.session_state["fin_dia_aviso"] = (
+            "Gastos guardados."
+            + (f" {omitidos} tenían una fecha fuera de {MESES[mes - 1]} y no se guardaron." if omitidos else "")
+            + (f" {sin_categoria} no tenían categoría ni rubro y no se guardaron." if sin_categoria else ""))
+        st.rerun()
 
     r = pdb.resumen_mes(anio, mes)
     st.subheader("¿Cómo venís?")
@@ -270,6 +284,43 @@ def _pantalla_dia(anio, mes):
     st.metric("Libre restante", _money(libre_restante))
     if libre_restante < 0:
         st.error("Te pasaste del libre del mes.")
+    _limites_por_rubro(anio, mes)
+
+
+def _limites_por_rubro(anio, mes):
+    st.subheader("Límites por rubro")
+    filas = pdb.gastado_por_rubro(anio, mes)
+    con_limite = [f for f in filas if f["limite"]]
+    if con_limite:
+        cols = st.columns(min(3, len(con_limite)))
+        for i, f in enumerate(con_limite):
+            with cols[i % len(cols)]:
+                _barra(f["gastado"], f["limite"], f["nombre"])
+    else:
+        st.caption("Ponele un límite por mes a los rubros que quieras controlar (por ejemplo, Comida afuera): "
+                   "acá vas a ver cuánto llevás y te aviso en el inicio cuando llegues al 80%.")
+    sin_limite = [f for f in filas if not f["limite"] and f["gastado"] > 0]
+    if sin_limite:
+        st.caption(md("Sin límite: " + " · ".join(f"{f['nombre']} {_money(f['gastado'])}" for f in sin_limite)))
+
+    with st.expander("⚙️ Rubros y límites"):
+        st.caption("Los rubros sirven para ver en qué se va la plata y para ponerle un tope por mes. El límite "
+                   "vale para todos los meses; dejalo vacío para no controlar ese rubro.")
+        df = pd.DataFrame(pdb.listar_rubros(), columns=["nombre", "categoria", "limite"])
+        v = st.session_state.get("rubros_version", 0)
+        with st.form("form_rubros"):
+            editado = st.data_editor(df, num_rows="dynamic", hide_index=True, key=f"ed_rubros_{v}",
+                                     column_config={
+                                         "nombre": st.column_config.TextColumn("Rubro", required=True),
+                                         "categoria": st.column_config.SelectboxColumn(
+                                             "Categoría", options=pdb.CATEGORIAS, required=True,
+                                             default="Necesidad"),
+                                         "limite": _col_monto("Límite por mes ($)")})
+            if st.form_submit_button("💾 Guardar rubros"):
+                pdb.guardar_rubros(editado)
+                st.session_state["rubros_version"] = v + 1
+                st.session_state["fin_dia_aviso"] = "Rubros guardados."
+                st.rerun()
 
 
 # ---------------------------------------------------------------- PANTALLA AÑO

@@ -19,6 +19,7 @@ MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto
 DIAS_AGOTADOS = 60          # productos vendidos en los últimos 60 días que se quedaron sin stock
 DIAS_DEMORA_TALLER = 7      # equipos más de estos días sin cambiar de estado
 DIAS_GARANTIA = 7           # garantías que vencen en estos días
+LIMITE_AVISO = 0.8          # rubros con límite: se avisa desde el 80%
 DIAS_AVISO_VENCE = 3        # gastos fijos y suscripciones sin pagar que vencen dentro de estos días
 
 _SQL = """
@@ -88,7 +89,13 @@ SELECT
         WHERE anio = %(anio_ant)s AND mes = %(mes_ant)s)                                       AS fi_recurrentes_ant,
   (SELECT json_object_agg(categoria, total) FROM
      (SELECT categoria, SUM(monto) AS total FROM pres_gastos
-      WHERE fecha BETWEEN %(inicio_mes)s AND %(fin_mes)s GROUP BY categoria) g)               AS fi_gastado
+      WHERE fecha BETWEEN %(inicio_mes)s AND %(fin_mes)s GROUP BY categoria) g)               AS fi_gastado,
+  (SELECT COALESCE(json_agg(x ORDER BY x.gastado / x.limite DESC), '[]'::json) FROM
+     (SELECT r.nombre, r.limite, COALESCE(SUM(g.monto), 0) AS gastado
+      FROM pres_rubros r LEFT JOIN pres_gastos g
+        ON g.rubro = r.nombre AND g.fecha BETWEEN %(inicio_mes)s AND %(fin_mes)s
+      WHERE r.limite > 0 GROUP BY r.nombre, r.limite) x
+     WHERE x.gastado >= x.limite * %(limite_aviso)s)                                          AS fi_rubros
 """.replace("{recompra_lineas}", recompra.SQL_LINEAS).replace("{recompra_contactados}", recompra.SQL_CONTACTADOS)
 
 
@@ -102,6 +109,8 @@ def _consultar(hoy):
     recompra.crear_tablas()       # la consulta usa sus columnas: tienen que existir (se hace una sola vez)
     from amway import datos as adb
     adb.crear_tabla_metas()
+    from finanzas import datos as pdb
+    pdb.crear_tablas()            # rubros y límites
     con = conectar(espera=ESPERA)
     try:
         # Consulta directa (con %(nombre)s): el marcador "?" del envoltorio no sirve para parámetros con nombre
@@ -109,6 +118,7 @@ def _consultar(hoy):
                                     "inicio_mes": inicio.isoformat(), "fin_mes": fin.isoformat(),
                                     "anio": hoy.year, "mes": hoy.month,
                                     "hoy": hoy.isoformat(), "dias_garantia": DIAS_GARANTIA,
+                                    "limite_aviso": LIMITE_AVISO,
                                     "hace_demora": (hoy - timedelta(days=DIAS_DEMORA_TALLER)).isoformat(),
                                     "anio_ant": inicio_ant.year, "mes_ant": inicio_ant.month,
                                     **recompra.parametros(hoy)})
@@ -246,7 +256,21 @@ def _avisos_vencimientos(d, hoy, ir):
 
 def _avisos_finanzas(d, hoy):
     ir = {"sistema": "finanzas", "pm_anio": hoy.year, "pm_mes": hoy.month}
-    return _avisos_vencimientos(d, hoy, ir) + _avisos_presupuesto(d, hoy, ir)
+    return _avisos_vencimientos(d, hoy, ir) + _avisos_presupuesto(d, hoy, ir) + _avisos_rubros(d, ir)
+
+
+def _avisos_rubros(d, ir):
+    avisos = []
+    for r in d.get("fi_rubros") or []:
+        if r["gastado"] > r["limite"]:
+            avisos.append(_aviso(f"Te pasaste {pesos(r['gastado'] - r['limite'])} del límite de {r['nombre']}",
+                                 {**ir, "fin_pestana": "💸 Día a día"}, "alerta",
+                                 f"Llevás {pesos(r['gastado'])} de {pesos(r['limite'])}"))
+        else:
+            avisos.append(_aviso(f"{r['nombre']}: ya usaste el {r['gastado'] / r['limite']:.0%} del límite",
+                                 {**ir, "fin_pestana": "💸 Día a día"}, "normal",
+                                 f"Te quedan {pesos(r['limite'] - r['gastado'])} este mes"))
+    return avisos
 
 
 def _avisos_presupuesto(d, hoy, ir):
