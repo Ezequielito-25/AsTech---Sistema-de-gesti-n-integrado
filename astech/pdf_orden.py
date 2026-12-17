@@ -11,6 +11,7 @@ from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from astech.datos import ESTADOS, garantia_hasta
+from astech.etiqueta import dibujar_qr, texto_qr
 from astech.pdf_presupuesto import NOMBRE_EMPRESA, SUBTITULO
 from comun.formato import dolares, fecha, pesos
 
@@ -101,5 +102,7 @@ def generar_comprobante(orden):
     historia.append(Spacer(1, 8))
     historia.append(Paragraph(f"Impreso el {date.today():%d/%m/%Y}", pequeno))
 
-    doc.build(historia)
+    lado = 2.4 * cm   # QR de la orden (se escanea desde Taller para abrirla)
+    doc.build(historia, onFirstPage=lambda c, d: dibujar_qr(c, texto_qr(orden["id"]), A4[0] - 1.8 * cm - lado,
+                                                          A4[1] - 1.2 * cm - lado, lado))
     return buffer.getvalue()

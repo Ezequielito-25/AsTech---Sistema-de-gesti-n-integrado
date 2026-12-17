@@ -10,7 +10,7 @@ from astech import datos as db
 from astech import caja, dolar, reporte, taller
 from astech.importar import render_importador
 from astech.pdf_presupuesto import generar_presupuesto
-from comun import ui
+from comun import escaner, ui
 from comun import whatsapp
 from comun.formato import dolares, md, pesos
 from comun.formato import fecha as ver_fecha
@@ -105,6 +105,30 @@ def _etiquetas_productos(productos):
     return etiquetas
 
 
+def _escanear_para_vender(nombres, v):
+    """Escanear un producto lo suma a la venta (si ya estaba, suma una unidad)."""
+    error = st.session_state.pop("op_scan_error", None)
+    if error:
+        st.warning(error)
+    codigo = escaner.escanear(f"op_scan_{v}", "📷 Escanear producto",
+                              "Apuntá al código de barras del producto y sacá la foto.")
+    if not codigo:
+        return
+    p = db.producto_por_codigo(codigo)
+    nombre = next((n for n, q in nombres.items() if p and q["id"] == p["id"]), None)
+    if not nombre:
+        st.session_state["op_scan_error"] = (f"Ningún producto tiene el código {codigo}. Cargalo en Productos "
+                                             f"(o agregale el código a uno que ya tengas).")
+    else:
+        elegidos = list(st.session_state.get(f"op_prod_{v}") or [])
+        if nombre in elegidos:
+            clave = f"cant_{p['id']}_{v}"
+            st.session_state[clave] = int(st.session_state.get(clave, 1)) + 1
+        else:
+            st.session_state[f"op_prod_{v}"] = elegidos + [nombre]
+    st.rerun()
+
+
 # =====================================================================
 # 1. PRODUCTOS
 # =====================================================================
@@ -114,9 +138,27 @@ def _productos():
     render_importador()
     dolar.actualizar_precios()
 
+    codigo = escaner.escanear("prod_scan", "📷 Escanear código de barras",
+                              "Apuntá al código de barras de la caja y sacá la foto.")
+    if codigo:
+        existente = db.producto_por_codigo(codigo)
+        if existente:
+            st.session_state["buscar_producto"] = codigo
+            st.session_state["aviso_producto"] = f"Ese código ya está cargado: {existente['descripcion']}."
+        else:
+            st.session_state["prod_codigo_nuevo"] = codigo
+            st.session_state["aviso_codigo"] = f"Código {codigo} leído: completá los datos del producto nuevo."
+        st.rerun()
+    aviso_codigo = st.session_state.pop("aviso_codigo", None)
+    if aviso_codigo:
+        st.info(aviso_codigo)
+
     with st.form("form_producto", clear_on_submit=True):
         descripcion = st.text_input("Descripción del producto *")
-        numero_serie = st.text_input("Número de serie (opcional)")
+        c1, c2 = st.columns(2)
+        numero_serie = c1.text_input("Número de serie (opcional)")
+        codigo_barras = c2.text_input("Código de barras (opcional)", key="prod_codigo_nuevo",
+                                      help="Escaneado con la cámara, con un lector USB o escrito a mano")
         c1, c2 = st.columns(2)
         precio_ars = c1.number_input("Precio en pesos (ARS)", min_value=0.0, step=100.0,
                                      help="Si lo dejás en 0 y cargás el precio en dólares, se calcula con el dólar del día")
@@ -128,8 +170,11 @@ def _productos():
         stock_min = c2.number_input("Avisar cuando queden", min_value=0, step=1, value=1)
         imagen = st.file_uploader("Imagen del producto", type=["png", "jpg", "jpeg", "webp"])
         if st.form_submit_button("Guardar producto", type="primary"):
+            repetido = db.producto_por_codigo(codigo_barras) if codigo_barras.strip() else None
             if not descripcion.strip():
                 st.error("La descripción es obligatoria.")
+            elif repetido:
+                st.error(f"Ese código de barras ya es de otro producto: {repetido['descripcion']}.")
             else:
                 aviso_dolar = ""
                 if precio_ars <= 0 and precio_usd > 0:
@@ -141,7 +186,8 @@ def _productos():
                 nombre_img = db.guardar_imagen(imagen)
                 db.agregar_producto(descripcion.strip(), precio_ars, precio_usd, nombre_img,
                                     numero_serie=numero_serie.strip(),
-                                    stock=int(stock) if stock is not None else None, stock_minimo=int(stock_min))
+                                    stock=int(stock) if stock is not None else None, stock_minimo=int(stock_min),
+                                    codigo_barras=codigo_barras)
                 st.success(md("Producto guardado." + aviso_dolar))
 
     st.subheader("Catálogo")
@@ -149,7 +195,7 @@ def _productos():
     if aviso:
         st.success(aviso)
     c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
-    busqueda_p = c1.text_input("🔎 Buscar producto", placeholder="Nombre o número de serie",
+    busqueda_p = c1.text_input("🔎 Buscar producto", placeholder="Nombre, número de serie o código de barras",
                                key="buscar_producto")
     solo_bajo = c2.toggle("Solo por agotarse", key="prod_bajo_stock")
     productos = db.buscar_productos(busqueda_p)
@@ -168,7 +214,8 @@ def _productos():
             col_img.image(foto, width=120)
         col_txt.markdown(
             f"**{p['descripcion']}**  \n"
-            f"Serie: {p['numero_serie'] or 'sin número de serie'}  \n"
+            f"Serie: {p['numero_serie'] or 'sin número de serie'}"
+            + (f" · Código: {p['codigo_barras']}" if p.get("codigo_barras") else "") + "  \n"
             f"{md(pesos(p['precio_ars']))} · {md(dolares(p['precio_usd']))}  \n"
             + (f"{'⚠️ ' if db.bajo_stock(p) else ''}**Stock: {p['stock']}**"
                + (" (por agotarse)" if db.bajo_stock(p) else "") + "  \n" if p["stock"] is not None else "")
@@ -197,8 +244,11 @@ def _productos():
             with st.form(f"form_editar_producto_{p['id']}"):
                 st.markdown("**Editar producto**")
                 e_desc = st.text_input("Descripción *", value=p["descripcion"], key=f"pd_{p['id']}")
-                e_serie = st.text_input("Número de serie", value=p["numero_serie"] or "",
+                c1, c2 = st.columns(2)
+                e_serie = c1.text_input("Número de serie", value=p["numero_serie"] or "",
                                         key=f"ps_{p['id']}")
+                e_codigo = c2.text_input("Código de barras", value=p.get("codigo_barras") or "",
+                                         key=f"pcb_{p['id']}")
                 c1, c2 = st.columns(2)
                 e_ars = c1.number_input("Precio ARS", min_value=0.0, step=100.0,
                                         value=float(p["precio_ars"]), key=f"par_{p['id']}")
@@ -213,13 +263,17 @@ def _productos():
                 e_img = st.file_uploader("Cambiar imagen (opcional)",
                                          type=["png", "jpg", "jpeg", "webp"], key=f"pi_{p['id']}")
                 if st.form_submit_button("Guardar cambios del producto", type="primary"):
+                    repetido = db.producto_por_codigo(e_codigo) if e_codigo.strip() else None
                     if not e_desc.strip():
                         st.error("La descripción es obligatoria.")
+                    elif repetido and repetido["id"] != p["id"]:
+                        st.error(f"Ese código de barras ya es de otro producto: {repetido['descripcion']}.")
                     else:
                         nombre_img = db.guardar_imagen(e_img) if e_img else p["imagen"]
                         db.actualizar_producto(p["id"], e_desc.strip(), e_ars, e_usd,
                                                e_serie.strip(), nombre_img,
-                                               int(e_stock) if e_stock is not None else None, int(e_min))
+                                               int(e_stock) if e_stock is not None else None, int(e_min),
+                                               codigo_barras=e_codigo)
                         st.success("Producto actualizado.")
 
             st.markdown("**Eliminar producto**")
@@ -385,6 +439,7 @@ def _clientes():
                     st.download_button("📄 Comprobante de ingreso (PDF)", data=lambda o=orden: taller.generar_comprobante(o), on_click="ignore",
                                        file_name=f"orden_{orden['id']}.pdf", mime="application/pdf",
                                        key="op_pdf_confirmar")
+                    taller._boton_etiqueta(orden, "op_eti_confirmar")
         clientes = db.listar_clientes()
         if not clientes:
             st.info("Primero cargá un cliente.")
@@ -403,6 +458,7 @@ def _clientes():
 
             if tipo == "venta":
                 nombres = _etiquetas_productos(db.listar_productos())
+                _escanear_para_vender(nombres, v)
                 def _con_stock(nom):
                     stock = nombres[nom]["stock"]
                     return nom if stock is None else f"{nom} · {'sin stock' if stock <= 0 else f'stock {stock}'}"

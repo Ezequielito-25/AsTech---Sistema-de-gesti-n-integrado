@@ -18,6 +18,7 @@ MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto
          "septiembre", "octubre", "noviembre", "diciembre"]
 DIAS_AGOTADOS = 60          # productos vendidos en los últimos 60 días que se quedaron sin stock
 DIAS_DEMORA_TALLER = 7      # equipos más de estos días sin cambiar de estado
+DIAS_GARANTIA = 7           # garantías que vencen en estos días
 DIAS_AVISO_VENCE = 3        # gastos fijos y suscripciones sin pagar que vencen dentro de estos días
 
 _SQL = """
@@ -64,6 +65,10 @@ SELECT
      AND COALESCE(estado_desde, fecha) < %(hace_demora)s)                                    AS at_demorados,
   (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado IS NOT NULL
      AND estado <> 'entregado')                                                              AS at_en_taller,
+  (SELECT COUNT(*) FROM operaciones WHERE tipo = 'reparacion' AND estado = 'entregado'
+     AND COALESCE(garantia_dias, 0) > 0 AND fecha_entrega IS NOT NULL
+     AND left(fecha_entrega, 10)::date + garantia_dias
+         BETWEEN %(hoy)s::date AND %(hoy)s::date + %(dias_garantia)s)                         AS at_garantias,
   -- FINANZAS ----------------------------------------------------------------------------------
   (SELECT row_to_json(m) FROM pres_meses m WHERE anio = %(anio)s AND mes = %(mes)s)          AS fi_config,
   (SELECT COALESCE(SUM(monto), 0) FROM pres_ingresos WHERE anio = %(anio)s AND mes = %(mes)s) AS fi_ingresos,
@@ -103,7 +108,7 @@ def _consultar(hoy):
         cur = con._c.execute(_SQL, {"desde_agotados": (hoy - timedelta(days=DIAS_AGOTADOS)).isoformat(),
                                     "inicio_mes": inicio.isoformat(), "fin_mes": fin.isoformat(),
                                     "anio": hoy.year, "mes": hoy.month,
-                                    "hoy": hoy.isoformat(),
+                                    "hoy": hoy.isoformat(), "dias_garantia": DIAS_GARANTIA,
                                     "hace_demora": (hoy - timedelta(days=DIAS_DEMORA_TALLER)).isoformat(),
                                     "anio_ant": inicio_ant.year, "mes_ant": inicio_ant.month,
                                     **recompra.parametros(hoy)})
@@ -180,6 +185,12 @@ def _avisos_astech(d):
     if otros > 0:
         avisos.append(_aviso(f"{_plural(otros, 'equipo', 'equipos')} en reparación",
                              {**taller, "taller_filtro": "Todos"}))
+    if d.get("at_garantias"):
+        avisos.append(_aviso(f"{_plural(d['at_garantias'], 'garantía vence', 'garantías vencen')} en los "
+                             f"próximos {DIAS_GARANTIA} días",
+                             {"sistema": "astech", "astech_seccion": "🔧 Taller",
+                              "taller_pestana": "🤝 Entregados y garantías", "garantia_por_vencer": True},
+                             detalle="Buen momento para preguntarle al cliente si anda todo bien"))
     if d["at_deuda_ars"] > 0.5 or d["at_deuda_usd"] > 0.005:
         montos = " + ".join(([pesos(d["at_deuda_ars"])] if d["at_deuda_ars"] > 0.5 else [])
                             + ([dolares(d["at_deuda_usd"])] if d["at_deuda_usd"] > 0.005 else []))

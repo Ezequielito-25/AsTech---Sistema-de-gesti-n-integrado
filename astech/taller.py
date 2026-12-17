@@ -6,13 +6,15 @@ import pandas as pd
 import streamlit as st
 
 from astech import datos as db
+from astech.etiqueta import generar_etiqueta, orden_del_codigo
 from astech.pdf_orden import generar_comprobante
-from comun import whatsapp
+from comun import escaner, whatsapp
 from comun.db import normalizar
 from comun.formato import dolares, md, pesos
 from comun.formato import fecha as ver_fecha
 
 DIAS_DEMORA = 7        # más de estos días sin cambiar de estado se marca como demorado
+DIAS_GARANTIA = 7      # garantías que vencen en estos días: se avisan
 ACTIVOS = [k for k in db.ESTADOS if k != "entregado"]
 
 
@@ -71,8 +73,14 @@ def mensajes_orden(o):
     if estado == "entregado":
         hasta = db.garantia_hasta(o)
         garantia = f" Recordá que tiene garantía hasta el {ver_fecha(hasta)}." if hasta else ""
-        return [("📲 Agradecer y recordar la garantía",
-                 f"¡Hola {n}! Gracias por confiar en AsTech 😊{garantia} Cualquier cosa, escribime.")]
+        mensajes = [("📲 Agradecer y recordar la garantía",
+                     f"¡Hola {n}! Gracias por confiar en AsTech 😊{garantia} Cualquier cosa, escribime.")]
+        if hasta and 0 <= (hasta - date.today()).days <= DIAS_GARANTIA:
+            mensajes.insert(0, ("📲 Avisar que la garantía vence",
+                                f"¡Hola {n}! Te escribo de AsTech: la garantía de {eq} {num} vence el "
+                                f"{ver_fecha(hasta)}. ¿Anda todo bien? Si notaste algo, traelo antes de esa fecha "
+                                f"y lo revisamos sin cargo."))
+        return mensajes
     return []
 
 
@@ -80,6 +88,12 @@ def _boton_comprobante(o, clave):
     st.download_button("📄 Comprobante (PDF)", data=lambda o=o: generar_comprobante(o), on_click="ignore",
                        file_name=f"orden_{o['id']}_{o['cliente'].replace(' ', '_')}.pdf",
                        mime="application/pdf", key=clave)
+
+
+def _boton_etiqueta(o, clave):
+    st.download_button("🏷️ Etiqueta con QR", data=lambda o=o: generar_etiqueta(o), on_click="ignore",
+                       file_name=f"etiqueta_orden_{o['id']}.pdf", mime="application/pdf", key=clave,
+                       help="Para pegar en el equipo. Imprimila a tamaño real (62 × 40 mm).")
 
 
 def _botones_wp(o, clave):
@@ -164,6 +178,7 @@ def _orden(o, hoy):
         with st.container(horizontal=True):
             _botones_wp(o, f"ord_wp_{o['id']}")
             _boton_comprobante(o, f"ord_pdf_{o['id']}")
+            _boton_etiqueta(o, f"ord_eti_{o['id']}")
 
 
 def _en_taller():
@@ -212,18 +227,23 @@ def _entregados():
     st.caption("Buscá un equipo para ver si todavía está en garantía.")
     busqueda = st.text_input("🔎 Buscar", placeholder="Cliente, equipo, N° de serie o N° de orden",
                              key="garantia_buscar")
-    ordenes = _filtrar(db.ordenes_entregadas(), busqueda)
-    if not ordenes:
-        st.info("No hay equipos entregados" + (" con esa búsqueda." if busqueda.strip() else " todavía."))
-        return
     hoy = date.today()
+    por_vencer = st.toggle(f"⏰ Solo garantías que vencen en los próximos {DIAS_GARANTIA} días",
+                           key="garantia_por_vencer")
+    ordenes = db.garantias_por_vencer(hoy, DIAS_GARANTIA) if por_vencer else db.ordenes_entregadas()
+    ordenes = _filtrar(ordenes, busqueda)
+    if not ordenes:
+        st.info("No hay garantías por vencer." if por_vencer else
+                "No hay equipos entregados" + (" con esa búsqueda." if busqueda.strip() else " todavía."))
+        return
     filas = []
     for o in ordenes:
         hasta = db.garantia_hasta(o)
         if hasta is None:
             garantia = "Sin garantía"
         elif hasta >= hoy:
-            garantia = f"✅ Vigente ({(hasta - hoy).days} días)"
+            quedan = (hasta - hoy).days
+            garantia = f"{'⏰ Vence pronto' if quedan <= DIAS_GARANTIA else '✅ Vigente'} ({quedan} días)"
         else:
             garantia = "Vencida"
         filas.append({"N°": o["id"], "Cliente": o["cliente"], "Equipo": o.get("equipo") or "",
@@ -238,6 +258,7 @@ def _entregados():
     with st.container(horizontal=True):
         _botones_wp(o, f"gar_wp_{o['id']}")
         _boton_comprobante(o, f"gar_pdf_{o['id']}")
+        _boton_etiqueta(o, f"gar_eti_{o['id']}")
     st.button("↩️ Volver a poner en el taller", key=f"gar_volver_{o['id']}", on_click=_volver_al_taller,
               args=(o,), help="Por ejemplo, si lo trajo de nuevo por garantía. Queda como Recibido.")
 
@@ -251,11 +272,36 @@ def _volver_al_taller(o):
     st.session_state["taller_abierta"] = o["id"]
 
 
+def abrir_orden_escaneada(codigo):
+    """Deja abierta la orden del QR escaneado: en el taller o, si ya se entregó, en garantías."""
+    numero = orden_del_codigo(codigo)
+    o = db.obtener_orden(numero) if numero else None
+    if not o or not o.get("estado"):
+        st.session_state["taller_aviso_error"] = (f"El código «{codigo}» no es de una orden del taller."
+                                                  if not numero else f"No encontré la orden N° {numero}.")
+        return
+    if o["estado"] == "entregado":
+        st.session_state.update(taller_pestana="🤝 Entregados y garantías", garantia_buscar=f"#{numero}",
+                                garantia_por_vencer=False)
+    else:
+        st.session_state.update(taller_pestana="🛠️ En el taller", taller_filtro="Todos",
+                                taller_buscar=f"#{numero}", taller_abierta=numero)
+    st.session_state["taller_aviso"] = f"Orden N° {numero} · {o['cliente']} · {etiqueta_estado(o['estado'])}"
+
+
 def render():
     st.title("Taller")
+    error = st.session_state.pop("taller_aviso_error", None)
+    if error:
+        st.warning(error)
     aviso = st.session_state.pop("taller_aviso", None)
     if aviso:
         st.success(md(aviso))
+    codigo = escaner.escanear("taller_scan", "📷 Escanear etiqueta o comprobante",
+                              "Apuntá al QR de la etiqueta del equipo (o del comprobante) y sacá la foto.")
+    if codigo:
+        abrir_orden_escaneada(codigo)
+        st.rerun()
     tab_taller, tab_entregados = st.tabs(["🛠️ En el taller", "🤝 Entregados y garantías"],
                                          key="taller_pestana", on_change="rerun")
     with tab_taller:

@@ -5,3 +5,4 @@ openpyxl
 psycopg[binary,pool]>=3.2
 psycopg-pool>=3.2
 pdfplumber
+zxing-cpp
