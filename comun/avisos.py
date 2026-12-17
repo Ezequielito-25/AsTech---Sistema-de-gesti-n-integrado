@@ -10,7 +10,7 @@ import streamlit as st
 
 import time
 
-from amway import recompra
+from amway import cumpleanos, recompra
 from comun.db import SinConexion, conectar
 from comun.formato import dolares, numero, pesos
 
@@ -90,13 +90,14 @@ SELECT
   (SELECT json_object_agg(categoria, total) FROM
      (SELECT categoria, SUM(monto) AS total FROM pres_gastos
       WHERE fecha BETWEEN %(inicio_mes)s AND %(fin_mes)s GROUP BY categoria) g)               AS fi_gastado,
+  (SELECT COALESCE(json_agg(c), '[]'::json) FROM ({cumples}) c)                                AS aw_cumples,
   (SELECT COALESCE(json_agg(x ORDER BY x.gastado / x.limite DESC), '[]'::json) FROM
      (SELECT r.nombre, r.limite, COALESCE(SUM(g.monto), 0) AS gastado
       FROM pres_rubros r LEFT JOIN pres_gastos g
         ON g.rubro = r.nombre AND g.fecha BETWEEN %(inicio_mes)s AND %(fin_mes)s
       WHERE r.limite > 0 GROUP BY r.nombre, r.limite) x
      WHERE x.gastado >= x.limite * %(limite_aviso)s)                                          AS fi_rubros
-""".replace("{recompra_lineas}", recompra.SQL_LINEAS).replace("{recompra_contactados}", recompra.SQL_CONTACTADOS)
+""".replace("{recompra_lineas}", recompra.SQL_LINEAS).replace("{cumples}", cumpleanos.SQL_TODOS).replace("{recompra_contactados}", recompra.SQL_CONTACTADOS)
 
 
 ESPERA = 6          # segundos máximos esperando la base antes de dejar el inicio sin avisos
@@ -111,6 +112,7 @@ def _consultar(hoy):
     adb.crear_tabla_metas()
     from finanzas import datos as pdb
     pdb.crear_tablas()            # rubros y límites
+    cumpleanos.preparar()
     con = conectar(espera=ESPERA)
     try:
         # Consulta directa (con %(nombre)s): el marcador "?" del envoltorio no sirve para parámetros con nombre
@@ -158,6 +160,11 @@ def _avisos_amway(d, hoy):
         avisos.append(_aviso(f"{_plural(len(ofrecer), 'persona', 'personas')} para volver a ofrecer",
                              {"sistema": "amway", "amway_seccion": "👥 Clientes",
                               "cli_pestana": "🔁 Para volver a ofrecer"}, detalle=nombres))
+    for p in cumpleanos.filtrar(d.get("aw_cumples") or [], hoy):
+        texto = (f"🎂 Hoy es el cumpleaños de {p['nombre']}" if p["en_dias"] == 0 else
+                 f"🎈 {p['nombre']} cumple años {cumpleanos.cuando(p['en_dias'])}")
+        avisos.append(_aviso(texto, {"sistema": "amway", "amway_seccion": "👥 Clientes", "cli_pestana": "🎂 Cumpleaños"},
+                             "alerta" if p["en_dias"] == 0 else "normal", "Mandale un saludo por WhatsApp"))
     if d["aw_deuda"] > 0.5:
         avisos.append(_aviso(f"{_plural(d['aw_deudores'], 'persona te debe', 'personas te deben')} "
                              f"{pesos(d['aw_deuda'])}", {**ir, "ped_pestana": "💸 Quién me debe"}, "alerta"))

@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from amway import datos as adb
-from amway import manual_pantalla, pedidos, recompra, reporte
+from amway import cumpleanos, manual_pantalla, pedidos, recompra, reporte
 from comun import ui
 from comun.formato import md, numero, pesos
 from comun.formato import fecha as ver_fecha
@@ -390,6 +390,7 @@ def _estadisticas_altas():
 
 
 def _lista_asociados():
+    cumpleanos.preparar()
     if st.button("🔄 Importar asociados que ya están en las tablas mensuales",
                  help="Crea la ficha de quienes figuran en 'Asociados' de algún mes y todavía no tienen ficha."):
         creados = adb.importar_asociados_existentes()
@@ -415,12 +416,14 @@ def _lista_asociados():
                                        format="DD/MM/YYYY", key=f"fa_{aid}")
                 d = st.text_input("Dirección", value=a["direccion"] or "", key=f"fd_{aid}")
                 p = st.text_input("Patrocinador", value=a["patrocinador"] or "", key=f"fp_{aid}")
+                cumple = cumpleanos.campos(f"fc_{aid}", a.get("cumple_dia"), a.get("cumple_mes"))
                 no = st.text_area("Notas", value=a["notas"] or "", key=f"fno_{aid}")
                 if st.form_submit_button("Guardar cambios", type="primary"):
                     if not n.strip():
                         st.error("El nombre es obligatorio.")
                     else:
                         adb.actualizar_asociado(aid, n, t, e, d, p, no, f_alta)
+                        cumpleanos.guardar("asociado", aid, *cumple)
                         st.success("Ficha actualizada.")
 
 
@@ -471,14 +474,16 @@ def render():
     elif seccion == "📅 Ventas del mes":
         _ventas_del_mes()
     elif seccion == "👥 Clientes":
-        t0, t1, t2 = st.tabs(["🔁 Para volver a ofrecer", "👤 Fichas de clientes", "🔎 Compras por persona"],
-                             key="cli_pestana", on_change="rerun")
+        t0, t1, t2, t3 = st.tabs(["🔁 Para volver a ofrecer", "👤 Fichas de clientes", "🔎 Compras por persona",
+                                  "🎂 Cumpleaños"], key="cli_pestana", on_change="rerun")
         with t0:
             recompra.render()
         with t1:
             pedidos.fichas_clientes()
         with t2:
             _buscar_personas()
+        with t3:
+            cumpleanos.render()
     elif seccion == "🤝 Asociados":
         _asociados()
     elif seccion == "🧴 Catálogo":

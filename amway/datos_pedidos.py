@@ -10,6 +10,7 @@ Cómo funciona el stock:
 Ganancia de cada producto vendido = (precio de venta - precio empresario) x cantidad.
 El precio empresario se guarda en el pedido, así la ganancia no cambia si después cambian los precios.
 """
+import math
 from datetime import date, datetime
 
 from amway.datos import _txt
@@ -171,6 +172,44 @@ def lista_para_comprar():
     """).fetchall()
     con.close()
     return [dict(f) for f in filas]
+
+
+def pedido_sugerido(hoy=None, cobertura_dias=30, historia_dias=90):
+    """Qué pedirle a Amway: lo que falta para los pedidos de tus clientes + lo que conviene reponer para que el
+    stock te alcance `cobertura_dias`, según lo que vendiste en los últimos `historia_dias`.
+    [{producto_id, producto, vendidas, por_mes, stock, para_pedidos, reponer, sugerido, costo, puntos}],
+    lo más urgente primero. Solo productos con ventas o con pedidos esperando."""
+    hoy = hoy or date.today()
+    desde = date.fromordinal(hoy.toordinal() - historia_dias).isoformat()
+    con = conectar()
+    filas = con.execute("""
+        SELECT p.id AS producto_id, p.nombre AS producto, p.precio_empresario AS costo,
+               COALESCE(p.puntos, 0) AS puntos,
+               COALESCE(v.vendidas, 0) AS vendidas, COALESCE(m.stock, 0) AS stock,
+               COALESCE(f.a_comprar, 0) AS para_pedidos
+        FROM amway_productos p
+        LEFT JOIN (SELECT producto_id, -SUM(cantidad) AS vendidas FROM amway_movimientos
+                   WHERE tipo = 'venta' AND fecha >= ? GROUP BY producto_id) v ON v.producto_id = p.id
+        LEFT JOIN (SELECT producto_id, SUM(cantidad) AS stock FROM amway_movimientos GROUP BY producto_id) m
+               ON m.producto_id = p.id
+        LEFT JOIN (SELECT producto_id, SUM(a_comprar) AS a_comprar FROM amway_pedido_items
+                   WHERE a_comprar > 0 GROUP BY producto_id) f ON f.producto_id = p.id
+        WHERE COALESCE(v.vendidas, 0) > 0 OR COALESCE(f.a_comprar, 0) > 0
+    """, (desde,)).fetchall()
+    con.close()
+    resultado = []
+    for f in filas:
+        por_mes = float(f["vendidas"]) * 30 / historia_dias
+        necesita = math.ceil(por_mes * cobertura_dias / 30 - 1e-9)
+        reponer = max(0, necesita - max(int(f["stock"]), 0))
+        sugerido = int(f["para_pedidos"]) + reponer
+        if sugerido <= 0:
+            continue
+        resultado.append({**dict(f), "por_mes": round(por_mes, 1), "reponer": reponer, "sugerido": sugerido,
+                          "costo": _costo(f["costo"]), "stock": int(f["stock"]), "vendidas": int(f["vendidas"]),
+                          "para_pedidos": int(f["para_pedidos"])})
+    return sorted(resultado, key=lambda r: (-r["para_pedidos"], -(r["reponer"] / max(r["por_mes"], 0.1)),
+                                            r["producto"].lower()))
 
 
 # ---------------------------------------------------------------- PEDIDOS

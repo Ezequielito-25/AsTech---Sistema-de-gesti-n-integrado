@@ -4,6 +4,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
+from amway import cumpleanos
 from amway import datos_pedidos as dp
 from amway import lista_precios as lp
 from comun import whatsapp
@@ -473,15 +474,71 @@ def _lista_para_comprar():
         st.rerun()
 
 
+COBERTURAS = {15: "2 semanas", 30: "1 mes", 60: "2 meses"}
+
+
+def _pedido_sugerido():
+    aviso = st.session_state.pop("aviso_sugerido", None)
+    if aviso:
+        st.success(aviso)
+    st.caption("Lo que conviene pedirle a Amway: lo que falta para los pedidos de tus clientes, más lo que "
+               "vendés seguido para que no te quedes sin stock (según tus ventas de los últimos 3 meses).")
+    cobertura = st.segmented_control("Que el stock me alcance para", list(COBERTURAS), default=30,
+                                     format_func=COBERTURAS.get, key="sug_cobertura") or 30
+    filas = dp.pedido_sugerido(cobertura_dias=cobertura)
+    if not filas:
+        st.success("No hace falta pedir nada: tenés stock para lo que venís vendiendo y no hay pedidos esperando. 🎉")
+        return
+    v = st.session_state.setdefault("sug_v", 0)
+    df = pd.DataFrame([{"producto_id": f["producto_id"], "Producto": f["producto"], "Vendidas (3 meses)": f["vendidas"],
+                        "Por mes": f["por_mes"], "Stock": f["stock"], "Para pedidos": f["para_pedidos"],
+                        "Pedir": f["sugerido"], "Costo c/u": f["costo"], "Puntos c/u": f["puntos"]} for f in filas])
+    with st.form(f"form_sugerido_{v}_{cobertura}"):
+        editado = st.data_editor(
+            df, hide_index=True, width="stretch", key=f"ed_sugerido_{v}_{cobertura}",
+            disabled=[c for c in df.columns if c != "Pedir"],
+            column_order=[c for c in df.columns if c != "producto_id"],
+            column_config={"Pedir": st.column_config.NumberColumn("Pedir", min_value=0, step=1,
+                                                                  help="Cambiá la cantidad si querés"),
+                           "Costo c/u": _plata("Costo c/u"), "Por mes": st.column_config.NumberColumn(format="%.1f")})
+        c1, c2 = st.columns(2)
+        c1.form_submit_button("🔄 Recalcular el total", width="stretch")
+        llego = c2.form_submit_button("✅ Ya llegó este pedido: sumarlo al stock", type="primary", width="stretch")
+    total = sum((r["Costo c/u"] or 0) * r["Pedir"] for _, r in editado.iterrows() if not pd.isna(r["Costo c/u"]))
+    puntos = sum(r["Puntos c/u"] * r["Pedir"] for _, r in editado.iterrows())
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Productos", int((editado["Pedir"] > 0).sum()))
+    c2.metric("Costo estimado", pesos(total))
+    c3.metric("Puntos", numero(puntos, 1))
+    if editado["Costo c/u"].isna().any():
+        st.caption("Algunos productos no tienen precio empresario cargado: no suman al costo estimado.")
+    with st.expander("📋 Lista para copiar (WhatsApp, notas o la web de Amway)"):
+        st.code("\n".join(f"{int(r['Pedir'])} x {r['Producto']}" for _, r in editado.iterrows() if r["Pedir"] > 0),
+                language=None)
+    if llego:
+        lineas = [{"producto_id": int(r["producto_id"]), "cantidad": int(r["Pedir"]),
+                   "costo": None if pd.isna(r["Costo c/u"]) else float(r["Costo c/u"])}
+                  for _, r in editado.iterrows() if r["Pedir"] and r["Pedir"] > 0]
+        completos = dp.registrar_compra(date.today(), lineas, nota="Pedido sugerido")
+        st.session_state["aviso_sugerido"] = (
+            f"Se sumaron {sum(l['cantidad'] for l in lineas)} unidades al stock."
+            + (" Pedidos listos para entregar: " + ", ".join(f"#{i} {n}" for i, n in completos) + "."
+               if completos else ""))
+        st.session_state["sug_v"] = v + 1
+        st.rerun()
+
+
 def seccion_stock():
-    t1, t2, t3 = st.tabs(["📦 Mi stock", "🛒 Registrar compra a Amway", "📝 Lista para comprar"],
-                         key="stock_pestana", on_change="rerun")
+    t1, t2, t3, t4 = st.tabs(["📦 Mi stock", "🛒 Registrar compra a Amway", "📝 Lista para comprar",
+                              "🧠 Pedido sugerido"], key="stock_pestana", on_change="rerun")
     with t1:
         _mi_stock()
     with t2:
         _registrar_compra()
     with t3:
         _lista_para_comprar()
+    with t4:
+        _pedido_sugerido()
 
 
 # ---------------------------------------------------------------- PRECIOS Y PUNTOS (catálogo)
@@ -548,6 +605,7 @@ def tabla_precios():
 
 # ---------------------------------------------------------------- FICHAS DE CLIENTES
 def fichas_clientes():
+    cumpleanos.preparar()
     aviso = st.session_state.pop("aviso_clientes", None)
     if aviso:
         st.success(aviso)
@@ -564,11 +622,13 @@ def fichas_clientes():
             nombre = a.text_input("Nombre y apellido *")
             telefono = b.text_input("Teléfono / WhatsApp")
             direccion = st.text_input("Dirección")
+            cumple = cumpleanos.campos("cli_nuevo_cumple")
             if st.form_submit_button("Guardar cliente", type="primary"):
                 if not nombre.strip():
                     st.error("El nombre es obligatorio.")
                 else:
-                    dp.agregar_cliente(nombre, telefono, direccion)
+                    nuevo = dp.agregar_cliente(nombre, telefono, direccion)
+                    cumpleanos.guardar("cliente", nuevo, *cumple)
                     st.session_state["aviso_clientes"] = f"Cliente guardado: {nombre.strip()}."
                     st.rerun()
 
@@ -588,6 +648,7 @@ def fichas_clientes():
                 a, b = st.columns(2)
                 d = a.text_input("Dirección", value=c["direccion"] or "", key=f"cn_d_{cid}")
                 e = b.text_input("Email", value=c["email"] or "", key=f"cn_e_{cid}")
+                cumple = cumpleanos.campos(f"cn_cumple_{cid}", c.get("cumple_dia"), c.get("cumple_mes"))
                 no = st.text_area("Notas", value=c["notas"] or "", key=f"cn_no_{cid}")
                 g1, g2 = st.columns(2)
                 guardar = g1.form_submit_button("Guardar cambios", type="primary")
@@ -597,6 +658,7 @@ def fichas_clientes():
                     st.error("El nombre es obligatorio.")
                 else:
                     dp.actualizar_cliente(cid, n, t, d, e, no)
+                    cumpleanos.guardar("cliente", cid, *cumple)
                     st.session_state["aviso_clientes"] = "Ficha actualizada."
                     st.rerun()
             if borrar:
